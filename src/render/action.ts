@@ -228,7 +228,7 @@ export class ActionView {
   update(dt: number, time: number) {
     const { b, p, q } = this.game
     if (this.session !== b) this.reset()
-    this.cast.update(this.game, time)
+    this.cast.update(this.game, time, dt)
     this.range.visible = b.range
     this.targets.forEach((f, i) => f(b.targetFlash[i]))
     this.box.visible = !q.s.core

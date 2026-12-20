@@ -1,3 +1,4 @@
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import font from '../assets/port.woff?url'
@@ -9,7 +10,7 @@ const sources = import.meta.glob<string>('../assets/*.{webp,glb}', {
   eager: true,
 })
 export async function load() {
-  const loader = new GLTFLoader()
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
   document.fonts.add(await new FontFace('Port', 'url(' + font + ')').load())
   await Promise.all(
     Object.entries(sources).map(async ([file, url]) => {

@@ -1,347 +1,342 @@
 import * as T from 'three'
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-import { surface } from './surfaces'
+import { clone } from 'three/addons/utils/SkeletonUtils.js'
+import { props } from './assets'
+import { reflection } from './portrait'
 import { type Game } from '../game/game'
 import { Guard, type Person } from '../game/combat'
 import { dist, floor } from '../simulation/space'
-const dark = 0x202431,
-  jet = 0x0d111b,
-  metal = 0x75848b
-const coats = [
-  0x302937, 0x353544, 0xd3ddd9, 0x282c3a, 0xcd6425, 0xf6a027, 0x366978,
-  0x872d49, 0x525780, 0xb29769,
-]
-const hairs = [0x73223b, 0x553832, 0xa7a6ab, jet, 0x293133, 0x41246c]
-const trims = [0xf62c31, 0xc68032, 0x48ffd2, 0xecbe76, 0xff9633, 0xda64ff]
-const skin = [0xb68b78, 0x724634, 0xb88b74, 0xb38b7c, 0xa4795e, 0xdca386]
+
 export function group(parent: T.Object3D, x = 0, y = 0, z = 0) {
   const g = new T.Group()
   g.position.set(x, y, z)
   parent.add(g)
   return g
 }
-// Keep animation joints on the CPU and stream one instance buffer per surface.
-function pool(scene: T.Scene, geometry: T.BufferGeometry, emit = 0.12) {
-  const mesh = new T.InstancedMesh(
-    geometry,
-    surface({ rough: 0.52, metal: 0.17, emit }),
-    680,
-  )
-  mesh.count = 0
-  mesh.frustumCulled = false
-  mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
-  scene.add(mesh)
-  return mesh
-}
-function faceGeometry() {
-  const geo = new T.SphereGeometry(1, 24, 16, 0, Math.PI)
-  const pos = geo.attributes.position
-  for (let i = 0; i < pos.count; i++)
-    geo.attributes.uv.setXY(
-      i,
-      0.5 + 0.48 * pos.getX(i),
-      0.5 + 0.5 * pos.getY(i),
+const { sin, cos, PI } = Math
+const { damp, lerp, clamp, smoothstep } = T.MathUtils
+const models = [
+  'lika',
+  'sol',
+  'yuna',
+  'mori',
+  'rook',
+  'nika',
+  'mori',
+  'nika',
+  'sol',
+  'rook',
+  'patrol',
+  'patrol',
+  'warden',
+  'patrol',
+  'warden',
+]
+const vertical = new T.Vector3(0, 1, 0)
+const plane = new T.PlaneGeometry(1.05, 0.72)
+const contact = new T.ShaderMaterial({
+  transparent: true,
+  depthWrite: false,
+  vertexShader:
+    'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader:
+    'varying vec2 v;void main(){gl_FragColor=vec4(.001,.002,.006,.79*(1.-smoothstep(.06,.5,length(v-.5))));}',
+})
+const vec = () => new T.Vector3()
+// Two-bone solve. The MakeHuman twist bones split each limb into two
+// weighted segments. Their translations together give the bind direction.
+class Arm {
+  shoulder: T.Bone
+  elbow: T.Bone
+  hand: T.Bone
+  upper: T.Vector3
+  fore: T.Vector3
+  grip = new T.Quaternion()
+  rotation = new T.Quaternion()
+  constructor(
+    bones: Record<string, T.Bone>,
+    private sign: number,
+  ) {
+    const k = sign === 1 ? '_L' : '_R'
+    this.shoulder = bones['upperarm01' + k]
+    this.elbow = bones['lowerarm01' + k]
+    this.hand = bones['wrist' + k]
+    this.upper = this.elbow.position
+      .clone()
+      .add(bones['upperarm02' + k].position)
+    this.fore = this.hand.position.clone().add(bones['lowerarm02' + k].position)
+
+    // Directions in weapon space, starting with the proximal phalanx.
+    // The trigger finger stays extended, the other three curl around the grip.
+    this.grip
+      .setFromEuler(new T.Euler(0.85, -sign * 0.25, 0, 'YXZ'))
+      .multiply(new T.Quaternion().setFromAxisAngle(vertical, PI))
+    const thumb = [
+      [-0.78, 0.44, -0.58],
+      [-0.12, 0.06, -1],
+      [0.08, -0.13, -1],
+    ]
+    const trigger = [
+      [0.24, 0.07, -1],
+      [-0.38, -0.16, -1],
+      [-1, -0.28, 0.08],
+    ]
+    for (let i = 1; i <= 5; i++) {
+      const targets =
+        i === 1
+          ? thumb
+          : i === 2 && sign < 0
+            ? trigger
+            : [
+                [-0.3 - 0.13 * (i - 3), -0.07, -1],
+                [-1, 0, 0.03],
+                [-0.34, 0.04, 1],
+              ]
+      const cumulative = this.grip.clone()
+      for (let n = 1; n <= 3; n++) {
+        const finger = bones['finger' + i + '_' + n + k]
+        const axis = bones[
+          'finger' + i + '_' + (n === 3 ? 3 : n + 1) + k
+        ].position
+          .clone()
+          .normalize()
+        const [x, y, z] = targets[n - 1]
+        const goal = new T.Vector3(-x * sign, y, z)
+          .normalize()
+          .applyQuaternion(cumulative.clone().invert())
+        finger.quaternion.setFromUnitVectors(axis, goal)
+        cumulative.multiply(finger.quaternion)
+      }
+    }
+  }
+  reach(mount: T.Group, offset: T.Vector3) {
+    const goal = mount.localToWorld(offset)
+    const { shoulder, elbow, upper, fore, hand, sign } = this
+    const to = shoulder.parent!.worldToLocal(goal).sub(shoulder.position)
+    const l = upper.length(),
+      r = fore.length()
+    const d = clamp(to.length(), Math.abs(l - r) + 0.001, l + r - 0.001)
+    const unit = to.normalize(),
+      axis = new T.Vector3(sign * 0.49, -1, -0.28)
+    axis.addScaledVector(unit, -axis.dot(unit)).normalize()
+    const along = (l * l - r * r + d * d) / (2 * d)
+    const bend = axis
+      .multiplyScalar(Math.sqrt(Math.max(0, l * l - along * along)))
+      .addScaledVector(unit, along)
+    const wrist = unit.multiplyScalar(d).sub(bend).normalize()
+    shoulder.quaternion.setFromUnitVectors(
+      upper.clone().normalize(),
+      bend.normalize(),
     )
-  return geo
+    const inverse = shoulder.quaternion.clone().invert()
+    elbow.quaternion.setFromUnitVectors(
+      fore.clone().normalize(),
+      wrist.applyQuaternion(inverse),
+    )
+    // Cancel shoulder and elbow rotations so the grip stays fixed in recoil.
+    hand.parent!.getWorldQuaternion(hand.quaternion).invert()
+    hand.quaternion
+      .multiply(mount.getWorldQuaternion(this.rotation))
+      .multiply(this.grip)
+  }
+}
+class Performer {
+  root: T.Group
+  joint: Record<string, T.Bone> = {}
+  shade = new T.Mesh(plane, contact)
+  details: T.Object3D[] = []
+  arms: Arm[]
+  mount?: T.Group
+  talk = 0
+  stride = 0
+  run = 0
+  low = 0
+  alert = 0
+  load = 0
+  hit = 0
+  private observed?: Person
+  constructor(scene: T.Scene, id: number) {
+    this.root = clone(props[models[id]]) as T.Group
+    this.root.traverse((n) => {
+      if (n instanceof T.Bone) this.joint[n.name] = n
+      if (n instanceof T.SkinnedMesh) {
+        n.boundingSphere = new T.Sphere(new T.Vector3(0, 0.92, 0), 1.27)
+        if (/eye|Channel|Signal|Bus|glasses|headset|high-poly/.test(n.name))
+          this.details.push(n)
+        if (id >= 6 && id < 10 && !/Body|eye|hair|high-poly/.test(n.name)) {
+          n.material = n.material.clone()
+          n.material.color.multiply(
+            new T.Color([0x84bace, 0xacebba, 0x9875ca, 0x6bb2c8][id - 6]),
+          )
+        }
+      }
+    })
+    this.arms =
+      id >= 10 ? [new Arm(this.joint, -1), new Arm(this.joint, 1)] : []
+    if (id >= 10) {
+      this.mount = group(this.root)
+      const rifle = models[id] === 'warden'
+      const gun = props[rifle ? 'rifle' : 'sidearm'].clone()
+      if (!rifle) gun.rotation.y = PI / 2
+      this.mount.add(gun)
+      if (rifle) {
+        const optic = props.optic.clone()
+        this.mount.add(optic)
+        this.details.push(optic)
+      }
+    }
+    this.shade.rotation.x = -PI / 2
+    scene.add(this.root, this.shade)
+  }
+  update(a: Person, t: number, g: Game, dt: number) {
+    const r = this.root,
+      j = this.joint,
+      enemy = a instanceof Guard ? a : null
+    const distance = dist(a, g.p)
+    r.visible = this.shade.visible =
+      !g.b.range && distance < 36 && (distance > 0.32 || !!(enemy && !enemy.hp))
+    if (!r.visible) return
+    for (const detail of this.details) detail.visible = distance < 14
+    const smooth = (v: number, target: number, speed = 10) =>
+      this.observed === a ? damp(v, target, speed, dt) : target
+    this.talk = smooth(this.talk, +(g.q.dialog?.npc === a.id), 8)
+    this.low = smooth(this.low, +a.duck, 10)
+    this.stride = smooth(this.stride, +a.moving, 12)
+    this.run = smooth(this.run, +(a.fear > 0 || !!enemy?.aware), 7)
+    this.alert = smooth(this.alert, +(!!enemy?.seen || !!enemy?.aware), 12)
+    this.load = smooth(this.load, +!!enemy?.loading, 12)
+    this.hit = smooth(this.hit, enemy?.flinch || 0, 25)
+    this.observed = a
+    const fall = smoothstep(enemy?.fall || 0, 0, 1)
+    const life = 1 - fall,
+      low = this.low * life,
+      hit = this.hit * life
+    const idle = life * sin(2.35 * t + a.id),
+      sway = life * sin(1.37 * t + a.id * 5)
+    const speech = this.talk,
+      move = this.stride * (1 - fall),
+      run = this.run
+    const step = sin(a.walk) * move,
+      bob = Math.abs(cos(a.walk)) * move
+    const pivot = 0.52 * low
+    const y = floor(a.x, a.z)
+    this.shade.position.set(a.x, y + 0.012, a.z)
+    this.shade.scale.set(1 + 0.36 * fall, 1 + fall * 2, 1)
+    r.position.set(
+      a.x,
+      y + 0.15 * fall - pivot - 0.017 * bob - 0.012 * move,
+      a.z,
+    )
+    r.rotation.set(-fall * 1.566, a.yaw + PI, fall * 0.042, 'YXZ')
+    j.spine02.rotation.set(
+      idle * 0.014 + 0.26 * low + 0.13 * move * run - hit * 0.96 + fall * 0.15,
+      0.093 * step + 0.021 * sway,
+      speech * 0.033 * idle,
+    )
+    j.spine01.rotation.x = idle * 0.011 + speech * 0.018 * sin(t * 3)
+    j.head.rotation.set(
+      idle * 0.022 +
+        0.046 * speech * sin(t * 5) -
+        0.14 * low +
+        hit * 0.7 +
+        0.27 * fall,
+      0.053 * sway - 0.072 * step + 0.26 * fall,
+      0.033 * idle + speech * 0.048,
+    )
+    j.jaw.rotation.x =
+      speech * (0.048 + 0.036 * sin(t * 24) + 0.012 * sin(t * 14))
+    const blink =
+      fall + life * Math.pow(Math.max(0, cos(t * 1.81 + a.id + 1.7)), 230)
+    for (const s of [-1, 1]) {
+      const k = s === 1 ? '_L' : '_R'
+      j['eye' + k].rotation.y = -s * 0.067 - 0.043 * sway
+      j['orbicularis03' + k].rotation.x = 0.32 * blink
+      j['orbicularis04' + k].rotation.x = -0.11 * blink
+      j['oculi01' + k].rotation.x = -0.037 * speech * (1 + sin(t * 3.1))
+      const knee =
+        (0.1 + 0.58 * Math.max(0, cos(a.walk) * s) * move) * (1 - low) +
+        2.25 * low +
+        fall * (0.11 + 0.13 * s)
+      const thigh =
+        -step * s * lerp(0.4, 0.64, run) * (1 - 0.67 * low) - knee * 0.48
+      j['upperleg01' + k].rotation.set(thigh, 0, -s * 0.065 + fall * s * 0.18)
+      j['lowerleg01' + k].rotation.x = knee
+      j['foot' + k].rotation.x = -0.76 * (thigh + knee) + 0.29 * fall
+      if (enemy) continue
+      const gesture =
+        speech * (s === 1 ? 1.13 : 0.46) * (0.74 + 0.26 * sin(t * 4 + s))
+      j['upperarm01' + k].rotation.set(
+        0.095 + step * s * 0.52 - gesture * 0.28 - 0.31 * low,
+        0.03 * s,
+        -s * (0.55 - 0.09 * gesture - 0.024 * idle - 0.34 * fall),
+        'ZXY',
+      )
+      j['lowerarm01' + k].rotation.set(
+        0.39 - gesture * 1.24 - 0.24 * move - 0.83 * low,
+        0,
+        s * 0.035,
+      )
+      j['wrist' + k].rotation.set(0.07 + gesture * 0.18, s * 0.04, 0)
+      for (let i = 2; i <= 5; i++)
+        for (let n = 1; n <= 3; n++)
+          j['finger' + i + '_' + n + k].rotation.y = -s * (0.22 + idle * 0.03)
+    }
+    if (enemy && this.mount) {
+      const mount = this.mount,
+        ready = this.alert * life,
+        reload = this.load * life
+      const raise = enemy.flash * 1.12
+      mount.position.set(
+        -0.079,
+        1.235 +
+          0.213 * ready -
+          0.1 * reload -
+          0.55 * low +
+          0.016 * step +
+          raise,
+        0.325 + 0.076 * ready - (enemy.merc ? 0.082 : 0),
+      )
+      mount.rotation.set(
+        0.26 * (1 - ready) - 0.085 * ready - 0.39 * reload - raise,
+        PI,
+        0.36 * reload,
+        'YXZ',
+      )
+      mount.position.x -= fall * 0.26
+      mount.rotation.z += fall * 0.84
+      this.arms[0].reach(mount, vec().set(0.007, -0.029, 0.087))
+      this.arms[1].reach(
+        mount,
+        vec().set(
+          enemy.merc ? -0.011 : -0.02,
+          (enemy.merc ? -0.04 : -0.05) - reload * 0.155,
+          enemy.merc ? -0.106 + 0.24 * reload : 0.069,
+        ),
+      )
+    }
+  }
 }
 export class CastView {
-  batches: T.InstancedMesh[]
-  bodies: ReturnType<CastView['make']>[]
-  face = faceGeometry()
+  bodies: Performer[]
+  key = new T.DirectionalLight(0xffdfd4, 1.48)
+  rim = new T.DirectionalLight(0x31caff, 2.4)
+  edge = new T.DirectionalLight(0xff395c, 1.85)
   constructor(public scene: T.Scene) {
-    this.batches = [
-      pool(scene, new RoundedBoxGeometry(1, 1, 1, 1, 0.105)),
-      pool(scene, new T.SphereGeometry(0.5, 12, 9)),
-      pool(scene, new T.BoxGeometry(), 1.7),
-    ]
-    this.bodies = Array.from({ length: 15 }, (_, i) => this.make(i))
-  }
-  make(i: number) {
-    const guard = i >= 10,
-      merc = i === 12 || i === 14,
-      c = guard ? (merc ? 0x6a695d : 0x39435b) : coats[i]
-    const trim = guard ? (merc ? 0xff8222 : 0xff2035) : trims[i] || 0x41c7ea,
-      female = [0, 2, 5, 7].includes(i),
-      mass = female ? 0.86 : guard ? 1.13 : 1
-    const root = new T.Group(),
-      torso = group(root, 0, 0.91),
-      head = group(torso, 0, 0.7),
-      arms: { arm: T.Group; fore: T.Group; s: number }[] = [],
-      legs: { leg: T.Group; shin: T.Group; s: number }[] = []
-    const parts: { m: T.Object3D; color: T.Color; kind: number }[] = []
-    const shape = (
-      obj: T.Object3D,
-      x: number,
-      y: number,
-      z: number,
-      w: number,
-      h: number,
-      d: number,
-      tint: number,
-      kind = 0,
-    ) => {
-      const m = group(obj, x, y, z)
-      m.scale.set(w, h, d)
-      parts.push({ m, color: new T.Color(tint), kind })
-      return m
-    }
-    const shade = new T.Mesh(
-      new T.PlaneGeometry(1.05, 0.67),
-      new T.ShaderMaterial({
-        transparent: true,
-        depthWrite: false,
-        vertexShader:
-          'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-        fragmentShader:
-          'varying vec2 v;void main(){gl_FragColor=vec4(.001,.002,.006,.76*(1.-smoothstep(.06,.5,length(v-.5))));}',
-      }),
+    scene.environment = reflection()
+    scene.environmentIntensity = 0.47
+    this.bodies = models.map((_, i) => new Performer(scene, i))
+    scene.add(
+      this.key,
+      this.rim,
+      this.edge,
+      new T.HemisphereLight(0xc3e6ff, 0xd18a94, 0.64),
     )
-    shade.rotation.x = -Math.PI * 0.5
-    this.scene.add(shade)
-    shape(torso, 0, 0, 0, 0.361 * mass, 0.24, 0.235, dark)
-    shape(torso, 0, 0.252, 0, 0.399 * mass, 0.534, 0.263, c, 1)
-    shape(torso, 0, 0.345, 0, 0.448 * mass, 0.313, 0.26, c)
-    shape(torso, 0, 0.128, 0, 0.34 * mass, 0.32, 0.222, c)
-    shape(torso, 0, 0.06, 0, 0.401 * mass, 0.074, 0.267, jet)
-    shape(torso, 0, 0.065, 0.142, 0.094, 0.053, 0.019, metal)
-    shape(torso, 0, 0.51, 0, 0.147, 0.202, 0.155, skin[i] || dark, 1)
-    shape(torso, 0, 0.32, 0.14, 0.012, 0.39, 0.015, metal)
-    for (const s of [-1, 1]) {
-      const leg = group(root, s * 0.104 * mass, 0.88)
-      const shin = group(leg, 0, -0.39)
-      legs.push({ leg, shin, s })
-      shape(leg, 0, -0.173, 0, 0.192 * mass, 0.503, 0.21, dark, 1)
-      shape(leg, 0, -0.27, 0, 0.17 * mass, 0.267, 0.189, dark)
-      shape(shin, 0, -0.16, -0.015, 0.15, 0.415, 0.166, i === 2 ? c : dark)
-      shape(shin, 0, -0.336, -0.01, 0.168, 0.162, 0.183, jet)
-      shape(shin, 0, -0.414, 0.052, 0.17, 0.126, 0.302, jet)
-      shape(shin, 0, -0.468, 0.052, 0.175, 0.038, 0.303, 0x3f454e)
-      if (guard || i === 0 || i === 4) {
-        shape(shin, 0, -0.02, 0.089, 0.147, 0.17, 0.07, guard ? 0x535f69 : jet)
-        shape(leg, 0.086 * s, -0.202, 0.028, 0.051, 0.16, 0.17, jet)
-      }
-      const arm = group(torso, 0.243 * s * mass, 0.414),
-        fore = group(arm, 0, -0.29)
-      arms.push({ arm, fore, s })
-      shape(arm, 0, -0.095, 0, 0.176 * mass, 0.405, 0.198, c, 1)
-      shape(arm, 0, -0.202, 0, 0.135, 0.16, 0.145, c)
-      shape(fore, 0, -0.119, 0, 0.148, 0.349, 0.16, c, 1)
-      shape(fore, 0, -0.219, 0, 0.132, 0.068, 0.144, jet)
-      shape(
-        fore,
-        0,
-        -0.304,
-        0.008,
-        0.102,
-        0.164,
-        0.112,
-        guard || female ? jet : skin[i] || dark,
-        1,
-      )
-      shape(
-        arm,
-        0.078 * s * mass,
-        -0.064,
-        0,
-        0.024,
-        0.094,
-        0.118,
-        guard ? trim : dark,
-      )
-      shape(torso, s * 0.12, 0.472, 0.034, 0.075, 0.187, 0.241, c).rotation.z =
-        s * 0.48
-      shape(
-        torso,
-        s * 0.11,
-        0.422,
-        0.142,
-        0.032,
-        0.141,
-        0.029,
-        trim,
-      ).rotation.z = -s * 0.48
-      shape(
-        torso,
-        s * 0.125,
-        0.22,
-        0.141,
-        0.115,
-        0.098,
-        0.039,
-        i === 3 ? dark : c,
-      )
-      shape(torso, s * 0.125, 0.265, 0.161, 0.113, 0.016, 0.02, jet)
-      if (guard) {
-        shape(arm, 0, 0.015, 0, 0.229, 0.197, 0.249, dark)
-        shape(torso, s * 0.117, 0.33, 0.158, 0.209, 0.266, 0.085, 0x202b34)
-        for (let j = 0; j < 2; j++)
-          shape(
-            torso,
-            s * (0.053 + j * 0.096),
-            0.158,
-            0.187,
-            0.083,
-            0.15,
-            0.078,
-            0x3f4b52,
-          )
-        shape(torso, s * 0.135, 0.343, 0.202, 0.1, 0.021, 0.014, trim, 2)
-      }
-    }
-    let face: T.Mesh | undefined
-    if (i < 6) {
-      const [w, h, dx, dy] = [
-        [0.4, 0.624, 0.516, 0.453],
-        [0.419, 0.708, 0.51, 0.404],
-        [0.376, 0.63, 0.521, 0.461],
-        [0.401, 0.672, 0.51, 0.416],
-        [0.471, 0.66, 0.508, 0.448],
-        [0.397, 0.588, 0.536, 0.446],
-      ][i]
-      face = new T.Mesh(
-        this.face,
-        surface({
-          tex: 'faces',
-          rect: [
-            w / 3,
-            h / 2,
-            ((i % 3) + dx - w / 2) / 3,
-            1 - (Math.floor(i / 3) + dy + h / 2) / 2,
-          ],
-          emit: 0.53,
-        }),
-      )
-      face.scale.set(0.119, 0.155, 0.129)
-      face.matrixAutoUpdate = false
-      this.scene.add(face)
-      const hair = hairs[i]
-      shape(head, 0, 0, -0.021, 0.247, 0.322, 0.24, hair, 1)
-      if (i !== 1) {
-        shape(head, 0, 0.108, -0.009, 0.269, 0.148, 0.267, hair, 1)
-        if (i === 2)
-          shape(head, 0.021, 0.186, -0.094, 0.13, 0.136, 0.128, hair, 1)
-        if (i === 0 || i === 5)
-          for (const s of [-1, 1])
-            shape(
-              head,
-              s * 0.108,
-              0.004,
-              -0.028,
-              0.071,
-              0.338,
-              0.195,
-              hair,
-              1,
-            ).rotation.z = 0.081
-        if (i === 4) shape(head, 0, 0.095, 0, 0.278, 0.061, 0.282, hair)
-        if (i === 5)
-          for (const s of [-1, 1])
-            shape(head, s * 0.143, 0, -0.004, 0.047, 0.115, 0.1, jet)
-      }
-      if (i === 1) shape(torso, 0, 0.175, 0.168, 0.326, 0.537, 0.044, 0x74312d)
-      if (i === 3) shape(torso, 0, 0.327, 0.16, 0.041, 0.3, 0.012, jet)
-      if (i === 2) {
-        shape(torso, 0.105, 0.32, 0.171, 0.089, 0.027, 0.014, 0x24cdaf)
-        shape(torso, 0.105, 0.32, 0.17, 0.027, 0.089, 0.014, 0x24cdaf)
-      }
-    } else {
-      shape(head, 0, 0.026, -0.012, 0.302, 0.35, 0.313, guard ? 0x273342 : c, 1)
-      shape(head, 0, -0.028, 0.076, 0.222, 0.241, 0.179, jet)
-      shape(head, 0, 0.03, 0.146, 0.235, 0.072, 0.062, 0x424554)
-      shape(head, 0, 0.032, 0.182, 0.208, 0.022, 0.021, trim, 2)
-      shape(head, 0, 0.093, 0.083, 0.291, 0.051, 0.209, dark)
-      for (let j = 0; j < 3; j++)
-        shape(
-          head,
-          0,
-          -0.048 - j * 0.026,
-          0.167,
-          0.11 - j * 0.016,
-          0.013,
-          0.008,
-          metal,
-        )
-    }
-    if (guard) {
-      shape(torso, 0, 0.336, 0.464, 0.104, 0.116, merc ? 0.51 : 0.26, jet)
-      shape(torso, 0, 0.361, 0.525, 0.112, 0.063, merc ? 0.42 : 0.223, metal)
-      shape(torso, 0, 0.331, 0.684, 0.061, 0.065, merc ? 0.34 : 0.084, dark)
-      shape(torso, 0, 0.219, 0.427, 0.073, 0.189, 0.077, dark)
-      shape(torso, 0, 0.423, 0.389, 0.038, 0.041, 0.08, jet)
-    }
-    return (a: Person, t: number, talking: boolean, active: boolean) => {
-      shade.visible = active
-      if (face) face.visible = active
-      if (!active) return
-      const enemy = a instanceof Guard ? a : null,
-        fall = enemy?.fall || 0
-      const step = a.moving ? Math.sin(a.walk) : 0,
-        idle = Math.sin(2.4 * t + i),
-        crouch = a.duck ? 1 : 0
-      root.position.set(a.x, floor(a.x, a.z) + fall * 0.134, a.z)
-      root.rotation.set(-fall * 1.564, a.yaw + Math.PI, 0, 'YXZ')
-      shade.position.set(a.x, floor(a.x, a.z) + 0.012, a.z)
-      torso.position.y =
-        0.91 + 0.009 * idle - 0.52 * crouch + 0.015 * step * step
-      torso.rotation.set(
-        0.16 * crouch + (enemy?.flinch || 0) * -1,
-        0.04 * step,
-        talking ? 0.047 * idle : 0,
-      )
-      head.rotation.set(
-        talking ? 0.087 * Math.sin(t * 7) : idle * 0.023,
-        0.086 * Math.sin(t * 1.4 + i),
-        0,
-      )
-      for (const { leg, shin, s } of legs) {
-        leg.position.y = 0.88 - 0.52 * crouch
-        leg.rotation.x = step * s * 0.56 - 1.11 * crouch
-        shin.rotation.x = Math.max(0, step * s * 0.55) + 2.12 * crouch
-      }
-      for (const { arm, fore, s } of arms) {
-        arm.rotation.z = guard ? s * 0.145 : s * 0.1
-        arm.rotation.x = guard ? -0.63 : -s * step * 0.46
-        fore.rotation.x = guard
-          ? -1.66 + (enemy?.loading ? 0.76 : 0)
-          : talking && s === 1
-            ? -0.82 - 0.34 * idle
-            : -0.23
-        fore.rotation.z = guard ? -s * 0.89 : -s * 0.139
-      }
-      root.updateMatrixWorld()
-      if (face)
-        face.matrix.multiplyMatrices(
-          head.matrixWorld,
-          new T.Matrix4().makeScale(0.119, 0.155, 0.129),
-        )
-      if (face) face.matrixWorldNeedsUpdate = true
-      for (const part of parts) {
-        const m = this.batches[part.kind],
-          k = m.count++
-        m.setMatrixAt(k, part.m.matrixWorld)
-        m.setColorAt(k, part.color)
-      }
-    }
   }
-  update(g: Game, time: number) {
-    for (const m of this.batches) m.count = 0
-    for (const person of [...g.b.people, ...g.b.guards]) {
-      this.bodies[person.id](
-        person,
-        time,
-        g.q.dialog?.npc === person.id,
-        !g.b.range &&
-          dist(person, g.p) < 36 &&
-          (dist(person, g.p) > 0.32 ||
-            (person instanceof Guard && person.hp === 0)),
-      )
-    }
-    for (const m of this.batches) {
-      m.visible = !!m.count
-      if (m.count) {
-        m.instanceMatrix.needsUpdate = true
-        m.instanceColor!.needsUpdate = true
-      }
-    }
+  update(g: Game, time: number, dt: number) {
+    const yaw = g.p.yaw
+    this.key.position.set(-0.59, 1.13, 1).applyAxisAngle(vertical, yaw)
+    this.rim.position.set(1, 0.7, -0.85).applyAxisAngle(vertical, yaw)
+    this.edge.position.set(-1, 0.52, -1).applyAxisAngle(vertical, yaw)
+    for (const actor of [...g.b.people, ...g.b.guards])
+      this.bodies[actor.id].update(actor, time, g, dt)
   }
 }
