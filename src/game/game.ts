@@ -8,6 +8,7 @@ import {
   turn,
   restricted,
   type Point,
+  type V3,
 } from '../simulation/space'
 import { Player } from '../simulation/player'
 
@@ -77,19 +78,12 @@ export class Game {
     for (const key of ids) {
       const q = spots[key],
         d = dist(q, p)
-      if (d > 2.8 || (q.npc >= 0 && b.people[q.npc].fear)) continue
+      if (q.npc >= 0 && b.people[q.npc].fear) continue
       const diff = Math.abs(turn(facing(p, q) - p.yaw))
       if (diff > 1.16 && d > 1.17) continue
       const value = d + 0.37 * diff
       if (value >= best) continue
-      const y =
-        floor(q.x, q.z) +
-        (q.npc >= 0
-          ? 1.56
-          : ['core', 'supply', 'cache'].includes(key)
-            ? 0.79
-            : 1.63)
-      if (p.visible(p, { x: q.x, z: q.z, y })) {
+      if (this.inReach(key, p)) {
         id = key
         best = value
       }
@@ -232,12 +226,33 @@ export class Game {
     for (let i = 0; i < steps && this.p.hp; i++) this.b.tick(dt / steps)
     if (this.pending && this.safe) this.save(true)
   }
-  route(): Point[] {
-    const goal = this.q.goal
-    if (!goal || this.b.range) return []
-    const dest = spots[goal[0]]
-    if (dist(this.p, dest) < 3) return [dest]
-    const safe = !this.b.pass && !restricted(this.p) && !restricted(dest)
-    return this.b.nav.path(this.p, dest, true, safe)
+  inReach(id: Id, from: V3) {
+    const q = spots[id]
+    if (dist(from, q) > 2.8) return false
+    const y =
+      floor(q.x, q.z) +
+      (q.npc >= 0
+        ? 1.56
+        : ['core', 'supply', 'cache'].includes(id)
+          ? 0.79
+          : 1.63)
+    return this.p.visible(from, { x: q.x, z: q.z, y })
+  }
+  safeRoute(id: Id) {
+    return !this.b.pass && !restricted(this.p) && !restricted(spots[id])
+  }
+  route(id = this.q.goal?.[0]): Point[] {
+    if (!id || this.b.range) return []
+    const dest = spots[id]
+    // Arrive beside the actual object, on a side from which E works.
+    return this.b.nav.path(
+      this.p,
+      dest,
+      true,
+      this.safeRoute(id),
+      (q) =>
+        dist(q, dest) <= 1.85 &&
+        this.inReach(id, { ...q, y: floor(q.x, q.z) + 1.6 }),
+    )
   }
 }

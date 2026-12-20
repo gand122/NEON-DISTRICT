@@ -66,6 +66,13 @@
     </header>
     <main id="play" hidden>
       <div id="blood"></div>
+      <aside id="radar" aria-label="Мини-карта">
+        <div id="radarView"></div>
+        <div class="radarInfo">
+          <i class="diamond"></i><b id="radarMetres"></b><em>▲ С</em
+          ><span>Карта</span><kbd>M</kbd>
+        </div>
+      </aside>
       <section id="objective">
         <small><i></i><b id="mission">Последняя смена</b> <kbd>J</kbd></small>
         <div id="task"></div>
@@ -109,6 +116,41 @@
         <button id="restart">Начать заново</button>
       </section>
       <p id="reason"></p>
+    </dialog>
+    <dialog id="atlas" aria-labelledby="mapHeading">
+      <div class="atlasTitle">
+        <svg
+          width="26"
+          height="24"
+          viewBox="0 0 26 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.7"
+          aria-hidden="true"
+        >
+          <path d="M2 5l7-3 8 3 7-3v17l-7 3-8-3-7 3zM9 2v17M17 5v17" />
+        </svg>
+        <h1 id="mapHeading">Карта района</h1>
+        <span>СЕКТОР &nbsp; 07</span>
+        <button id="mapClose" class="exit" aria-label="Закрыть карту">×</button>
+      </div>
+      <div class="atlasBody">
+        <section id="chart"><div id="plan"></div></section>
+        <section id="destinations">
+          <small>Последняя смена</small>
+          <h2>Цели</h2>
+          <div id="mapList"></div>
+          <p id="mapTip">Выберите цель на карте или в списке.</p>
+        </section>
+      </div>
+      <div class="legend">
+        <span><i class="needle"></i>Вы</span
+        ><span><i class="diamond"></i>Цель</span>
+        <span><i class="person"></i>Персонаж</span
+        ><span><i class="area"></i>Охрана</span>
+        <span><i class="low"></i>Пригнуться</span>
+        <kbd>M</kbd> Назад
+      </div>
     </dialog>
     <dialog id="book">
       <div class="head">
@@ -161,7 +203,7 @@
       /></label>
       <p>
         WASD — движение · Shift — бег · Ctrl или C — присесть · Пробел — прыжок
-        · E — взаимодействие · J — журнал
+        · E — взаимодействие · J — журнал · M — карта
       </p>
       <p>
         ЛКМ — огонь · ПКМ — прицел · 1 / 2 — оружие · R — перезарядка · H —

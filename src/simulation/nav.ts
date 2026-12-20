@@ -27,7 +27,32 @@ export class Nav {
           : 1
     return this.free[n] >= (crouch ? 2 : 3)
   }
-  path(a: Point, b: Point, crouch = false, safe = false) {
+  // Test the player's volume, not just a ray above the obstacle. Low
+  // ceilings remain navigable by crouching, including the service gallery.
+  walkable(a: Point, b: Point, safe = false) {
+    const n = Math.max(1, Math.ceil(dist(a, b) / 0.09))
+    let base = floor(a.x, a.z)
+    for (let i = 1; i <= n; i++) {
+      const x = a.x + ((b.x - a.x) * i) / n,
+        z = a.z + ((b.z - a.z) * i) / n
+      const y = floor(x, z)
+      if (
+        Math.abs(y - base) > 0.236 ||
+        (safe && restricted({ x, z })) ||
+        !this.space.clear(x, z, 1.18, y, 0.29)
+      )
+        return false
+      base = y
+    }
+    return true
+  }
+  path(
+    a: Point,
+    b: Point,
+    crouch = false,
+    safe = false,
+    arrive?: (q: Point) => boolean,
+  ) {
     const gen = ++this.gen
     const snap = (p: Point) => {
       let best = Infinity,
@@ -44,9 +69,8 @@ export class Nav {
         }
       return at
     }
-    const start = snap(a),
-      dest = snap(b)
-    if (start < 0 || dest < 0) return []
+    const dest = arrive ? id(b) : snap(b)
+    if (dest < 0) return []
     const heap: [number, number][] = []
     const add = (v: number, score: number) => {
       let i = heap.length
@@ -58,10 +82,28 @@ export class Nav {
       }
       heap[i] = [v, score]
     }
-    this.cost[start] = 0
-    this.seen[start] = gen
-    add(start, 0)
     const goal = point(dest)
+    const seed = (v: number, cost: number) => {
+      this.cost[v] = cost
+      this.seen[v] = gen
+      this.prev[v] = -1
+      add(v, cost + dist(point(v), goal) * 2.02)
+    }
+    if (arrive) {
+      // The closest cell can be isolated between props (e.g. bar stools).
+      // Connect the actual player position to every walkable nearby cell.
+      const centre = id(a)
+      for (let dx = -4; dx <= 4; dx++)
+        for (let dz = -4; dz <= 4; dz++) {
+          const v = centre + dx + dz * N
+          if (this.open(v, crouch) && this.walkable(a, point(v), safe))
+            seed(v, dist(a, point(v)) * 2)
+        }
+    } else {
+      const start = snap(a)
+      if (start < 0) return []
+      seed(start, 0)
+    }
     while (heap.length) {
       const [q] = heap[0],
         last = heap.pop()!
@@ -78,9 +120,11 @@ export class Nav {
       }
       if (this.seen[q] === -gen) continue
       this.seen[q] = -gen
-      if (q === dest) {
+      if (arrive ? arrive(point(q)) : q === dest) {
         const path: Point[] = []
-        for (let k = q; k !== start; k = this.prev[k]) path.push(point(k))
+        for (let k = q; k !== -1; k = this.prev[k]) {
+          if (arrive || this.prev[k] !== -1) path.push(point(k))
+        }
         return path.reverse()
       }
       for (const dx of [-1, 0, 1])

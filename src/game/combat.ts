@@ -324,7 +324,8 @@ export class Battle {
   press() {
     if (!this.held) {
       this.held = true
-      this.trigger = 0.119
+      // Buffer a single quick follow-up click until the action cycles.
+      this.trigger = this.cool ? this.cool + 1 / 30 : 0.119
       this.fire()
     }
   }

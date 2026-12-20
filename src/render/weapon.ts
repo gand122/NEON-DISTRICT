@@ -330,7 +330,7 @@ function tool(parent: T.Object3D, long: boolean) {
   base.add(flame)
   return {
     base,
-    update(g: Game, aspect: number) {
+    update(g: Game, aspect: number, pulse: number) {
       const { p, b } = g,
         aim = b.ads,
         rise = Math.sin((Math.PI * b.reload) / b.gun.reload),
@@ -352,18 +352,19 @@ function tool(parent: T.Object3D, long: boolean) {
         (1 - aim) * 0.128 + rise * 0.54,
         rise * 0.89 - 0.053 * slideIn,
       )
-      slide.position.z = Math.max(0, b.flash) * 0.67
+      slide.position.z = pulse * 0.67
       mag.position.y = -rise * 0.32
       mag.position.x = -rise * 0.063
       support.position.y = -rise * 0.18
       support.position.z = rise * (long ? 0.355 : 0.074)
-      flame.visible = b.flash > 0.02
+      flame.visible = pulse > 0.02
       flame.scale.set(0.043, 0.047, 0.115)
       flame.rotation.z = b.time * 484
     },
   }
 }
 export class Equipment {
+  pulse = 0
   scene = new T.Scene()
   camera = new T.PerspectiveCamera(54, 1, 0.014, 3)
   kits = [tool(this.scene, false), tool(this.scene, true)]
@@ -383,10 +384,10 @@ export class Equipment {
   draw(g: Game, r: T.WebGLRenderer, aspect: number) {
     if (g.q.dialog || !g.p.hp) return
     this.kits.forEach(({ base, update }, i) => {
-      if ((base.visible = g.b.slot === i)) update(g, aspect)
+      if ((base.visible = g.b.slot === i)) update(g, aspect, this.pulse)
     })
     this.flash.position.set(0.1, 0.04, g.b.slot ? -1 : -0.61)
-    this.flash.intensity = g.b.flash * 12
+    this.flash.intensity = this.pulse * 12
     const camera = this.camera
     camera.aspect = aspect
     camera.updateProjectionMatrix()

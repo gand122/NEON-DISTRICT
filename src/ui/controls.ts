@@ -94,13 +94,20 @@ export function controls(engine: Engine, g: Game, test = false) {
     view = hudView(engine, g)
   const box = el<HTMLDialogElement>('dialogue'),
     pause = el<HTMLDialogElement>('pause'),
-    book = el<HTMLDialogElement>('book')
+    book = el<HTMLDialogElement>('book'),
+    atlas = el<HTMLDialogElement>('atlas')
   const over = el('play')
+  let engaged = false,
+    mouseFire = false,
+    keyFire = false,
+    requesting = false
   let pendingRestart = false,
     wasLocked = false,
     backToPause = false
-  const busy = () => menu.open || pause.open || book.open || box.open
+  const busy = () =>
+    menu.open || pause.open || book.open || box.open || atlas.open
   const clear = () => {
+    mouseFire = keyFire = false
     g.b.relax()
     dragging = false
   }
@@ -114,22 +121,39 @@ export function controls(engine: Engine, g: Game, test = false) {
       !canvas.requestPointerLock ||
       busy() ||
       document.pointerLockElement ||
-      test
+      requesting
     )
       return
+    requesting = true
+    // A user-initiated Escape can impose a browser cooldown. Keep accepting
+    // buttons without a lock, and retry on the next canvas gesture.
     try {
-      canvas.requestPointerLock()?.catch(() => {})
-    } catch {}
+      canvas
+        .requestPointerLock()
+        ?.then(() => {
+          // A very fast release can precede the queued pointerlockchange event.
+          if (document.pointerLockElement === canvas && !busy())
+            wasLocked = true
+        })
+        .catch(() => {
+          requesting = false
+        })
+    } catch {
+      requesting = false
+    }
   }
+  document.addEventListener('pointerlockerror', () => {
+    requesting = false
+  })
   const hide = () => {
-    for (const d of [menu, pause, book, box]) if (d.open) d.close()
+    for (const d of [menu, pause, book, box, atlas]) if (d.open) d.close()
   }
   function resume(capture = true) {
     if (g.q.dialog) g.q.close()
     hide()
     clear()
     play(true)
-    if (capture) lock()
+    if (capture && engaged) lock()
     paint()
   }
   function stop() {
@@ -158,10 +182,10 @@ export function controls(engine: Engine, g: Game, test = false) {
     if (menu.open) {
       menu.close()
       if (backToPause) stop()
-      else resume(false)
+      else resume()
       return
     }
-    if (box.open || book.open) return
+    if (box.open || book.open || atlas.open) return
     backToPause = pause.open
     hide()
     unlock()
@@ -182,6 +206,18 @@ export function controls(engine: Engine, g: Game, test = false) {
       b.onclick = () => action(i)
       list.append(b)
     })
+  }
+  function showMap() {
+    if (g.b.range || !p.hp) return
+    if (atlas.open) {
+      resume()
+      return
+    }
+    hide()
+    unlock()
+    atlas.showModal()
+    view.map.open()
+    paint()
   }
   function journal() {
     if (g.b.range || !p.hp) return
@@ -250,7 +286,7 @@ export function controls(engine: Engine, g: Game, test = false) {
     }
     hud.hidden = hidden || (test && !active) || busy()
     over.hidden = hud.hidden
-    if (!over.hidden) view()
+    if (!over.hidden) view.paint()
     audio.adjust(busy(), o.rain)
   }
   g.send = (c) => {
@@ -262,7 +298,7 @@ export function controls(engine: Engine, g: Game, test = false) {
     audio.start()
     audio.adjust(busy(), o.rain)
   }
-  for (const d of [menu, pause, book, box])
+  for (const d of [menu, pause, book, box, atlas])
     d.oncancel = (ev) => {
       ev.preventDefault()
       if (menu.open) toggle()
@@ -278,6 +314,7 @@ export function controls(engine: Engine, g: Game, test = false) {
     el('bye').onclick =
       () => resume()
   el('journal').onclick = journal
+  el('mapClose').onclick = () => resume()
   el('save').onclick = () => {
     if (g.save()) resume()
   }
@@ -298,30 +335,39 @@ export function controls(engine: Engine, g: Game, test = false) {
     resume()
   }
   canvas.oncontextmenu = (e) => e.preventDefault()
-  canvas.onpointerdown = (e) => {
-    if (busy() || !p.hp) return
+  // Pointer events only report the first button down and last button up.
+  // Mouse events report each transition, including chords in either order.
+  canvas.onmousedown = (e) => {
+    if (busy() || !p.hp || (e.button !== 0 && e.button !== 2)) return
+    e.preventDefault()
     audio.start()
-    if (e.button === 2) {
-      g.b.aim = true
-      return
-    }
-    if (e.button !== 0) return
-    if (
-      document.pointerLockElement === canvas ||
-      (active && !canvas.requestPointerLock && !e.shiftKey)
-    ) {
-      g.b.press()
-      return
-    }
-    dragging = true
+    const locked = document.pointerLockElement === canvas
+    if (locked) wasLocked = true
+    const captureOnly = !locked && !engaged && e.button === 0
+    engaged = true
     play(true)
-    lock()
+    if (!locked) {
+      dragging = true
+      lock()
+    }
+    if (e.button === 2) g.b.aim = true
+    else if (!captureOnly) {
+      mouseFire = true
+      g.b.press()
+    }
   }
-  window.addEventListener('pointerup', (e) => {
-    if (e.button === 2) g.b.aim = false
-    if (e.button === 0) g.b.held = dragging = false
-  })
+  function releaseMissing(buttons: number) {
+    if (!(buttons & 1) && mouseFire) {
+      mouseFire = false
+      if (!keyFire) g.b.held = false
+    }
+    if (!(buttons & 2)) g.b.aim = false
+    if (!(buttons & 3)) dragging = false
+  }
+  window.addEventListener('mouseup', (e) => releaseMissing(e.buttons))
+  window.addEventListener('pointercancel', clear)
   document.addEventListener('pointerlockchange', () => {
+    requesting = false
     dragging = false
     if (document.pointerLockElement === canvas) {
       if (busy()) {
@@ -329,10 +375,11 @@ export function controls(engine: Engine, g: Game, test = false) {
         return
       }
       play(true)
-      wasLocked = true
+      engaged = wasLocked = true
     } else if (wasLocked && !busy()) stop()
   })
   document.addEventListener('mousemove', (e) => {
+    if (!document.pointerLockElement) releaseMissing(e.buttons)
     if (!busy() && (document.pointerLockElement === canvas || dragging))
       p.look(e.movementX, e.movementY, o.sensitivity * (1 - 0.38 * g.b.ads))
   })
@@ -347,6 +394,7 @@ export function controls(engine: Engine, g: Game, test = false) {
       return
     }
     if (!e.repeat) audio.start()
+    if (atlas.open && code === 'Tab') return
     if (
       ['F5', 'F9', 'Tab'].includes(code) ||
       (e.ctrlKey &&
@@ -372,6 +420,10 @@ export function controls(engine: Engine, g: Game, test = false) {
     }
     if (!e.repeat && box.open && code.startsWith('Digit')) {
       choose(Number(code.slice(5)) - 1)
+      return
+    }
+    if (code === 'KeyM' && !box.open && !menu.open && !e.ctrlKey) {
+      if (!e.repeat) showMap()
       return
     }
     if (code === 'KeyJ' && !box.open && !menu.open) {
@@ -422,22 +474,30 @@ export function controls(engine: Engine, g: Game, test = false) {
         if (!g.b.range && !g.load()) g.message('Нет сохранения')
         break
       case 'KeyF':
+        keyFire = true
         g.b.press()
         break
     }
   })
   window.addEventListener('keyup', (e) => {
     p.keys.delete(e.code)
-    if (e.code === 'KeyF') g.b.held = false
+    if (e.code === 'KeyF') {
+      keyFire = false
+      if (!mouseFire) g.b.held = false
+    }
   })
-  window.addEventListener('blur', () => {
+  function suspend() {
     clear()
-    if (active && !busy() && !test) stop()
+    if (active && !busy()) stop()
+  }
+  window.addEventListener('blur', suspend)
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) suspend()
   })
   window.addEventListener('resize', () => engine.resize())
   canvas.addEventListener('webglcontextlost', (event) => {
     event.preventDefault()
-    p.keys.clear()
+    clear()
   })
   canvas.addEventListener('webglcontextrestored', () => {
     engine.shadowReady = false
@@ -449,6 +509,7 @@ export function controls(engine: Engine, g: Game, test = false) {
   hud.hidden = false
   return {
     paused: busy,
+    navigation: view.navigation,
     play,
     paint,
     dialogue,

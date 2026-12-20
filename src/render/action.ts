@@ -59,6 +59,7 @@ export class ActionView {
   marksNext = 0
   trails: Array<{ line: T.Mesh; burst: T.Mesh; ttl: number }> = []
   pos = 0
+  private lastShot = 0
   private session?: Game['b']
   constructor(
     public scene: T.Scene,
@@ -220,6 +221,7 @@ export class ActionView {
   }
   private reset() {
     this.session = this.game.b
+    this.lastShot = 0
     this.marksNext = this.marks.count = 0
     for (const t of this.trails) t.ttl = 0
   }
@@ -236,7 +238,14 @@ export class ActionView {
           i === (q.s.ending ? 2 + q.s.ending : b.danger ? 2 : b.pass ? 1 : 0)),
     )
     const flash = b.guards.find((g) => g.flash > 0.018)
-    if (b.flash) u.flash.value.set(p.x, p.y, p.z, b.flash * 83)
+    // Short flashes may expire inside one long simulation frame.
+    this.equipment.pulse = Math.max(
+      b.flash,
+      b.shots !== this.lastShot ? 0.046 : 0,
+    )
+    this.lastShot = b.shots
+    if (this.equipment.pulse)
+      u.flash.value.set(p.x, p.y, p.z, this.equipment.pulse * 83)
     else if (flash) u.flash.value.set(flash.x, 1.51, flash.z, flash.flash * 70)
     else u.flash.value.w = 0
     for (const trail of this.trails) {

@@ -7,8 +7,9 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build && node scripts/standalone.mjs",
     "preview": "vite preview",
-    "test": "npm run test:sim && npm run test:browser",
+    "test": "npm run test:sim && npm run test:input && npm run test:browser",
     "test:sim": "sh scripts/check.sh physics && sh scripts/check.sh combat && sh scripts/check.sh contract",
+    "test:input": "node scripts/input.mjs && node scripts/navigation.mjs",
     "test:browser": "node scripts/test.mjs && node scripts/playthrough.mjs && node scripts/encounter.mjs && node scripts/effects.mjs"
   },
   "dependencies": {
