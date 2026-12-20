@@ -45,7 +45,12 @@ try {
   for (const i of (process.argv[3] || '012345').split('')) {
     const t = Date.now()
     if (+i) await p.evaluate((pos) => pose(...pos), views[+i])
-    await p.screenshot({ path: out + '/' + i + '.jpg',quality:94,type:'jpeg',timeout:90000 })
+    await p.screenshot({
+      path: out + '/' + i + '.jpg',
+      quality: 94,
+      type: 'jpeg',
+      timeout: 90000,
+    })
     console.log(i, Date.now() - t)
   }
 } finally {
