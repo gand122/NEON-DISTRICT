@@ -1,4 +1,5 @@
 import * as T from 'three'
+import type { Substance } from '../simulation/space'
 import { Player } from '../simulation/player'
 import { props } from '../render/assets'
 import { color, Lighting } from '../render/lighting'
@@ -33,7 +34,16 @@ export class World {
   lights = new Lighting()
   materials: Record<string, T.ShaderMaterial> = {}
   batches = new Map<string, Batch>()
-  details: T.InstancedMesh[] = []
+  sectors: {
+    batch: Batch
+    mesh?: T.InstancedMesh
+    x: number
+    z: number
+    r: number
+  }[] = []
+  solid: T.InstancedMesh[] = []
+  previous = new T.Vector3(1e6, 0, 0)
+  lastRange = 0
   vents: number[][] = []
   halos: number[][] = []
   transform = new T.Matrix4()
@@ -78,6 +88,14 @@ export class World {
       normal: 0.5,
     })
     this.mat('windows', { tex: 'windows', world: 25, emit: 1.55, glow: true })
+    this.mat('dry', { tex: 'walk', world: 2.1, pbr: true, arm: true })
+    for (let i = 0; i < 6; i++)
+      this.mat('tile' + i, {
+        tex: 'district',
+        rect: [0.324, 0.486, ((i % 3) + 0.014) / 3, i < 3 ? 0.507 : 0.007],
+        emit: [0.68, 0.46, 0.39, 0.01, 0.46, 0.19][i],
+        metal: 0.12,
+      })
     this.mat('room', { tex: 'room', emit: 0.82, glow: true })
     for (const [tex, cols, rows, glow] of [
       ['ads', 2, 2, 2.1],
@@ -124,11 +142,22 @@ export class World {
   point(x: number, y: number, z: number) {
     return vec(x, y, z).applyMatrix4(this.transform)
   }
-  block(x: number, z: number, w: number, d: number, angle = 0, k = 0.85) {
+  block(
+    x: number,
+    z: number,
+    w: number,
+    d: number,
+    angle = 0,
+    k = 0.85,
+    top = 6,
+    kind: Substance = 'stone',
+    low = -1,
+  ) {
     const p = this.point(x, 0, z),
       t = this.transform.elements
     angle += Math.atan2(t[8], t[10])
-    this.player.block(p.x, p.z, w, d, angle)
+    this.player.block(p.x, p.z, w, d, angle, top, kind, low)
+    if (low > 0) return
     this.lights.contact(p.x, p.z, w, d, angle, k)
   }
   lamp(
@@ -146,9 +175,16 @@ export class World {
   }
   add(geo: T.BufferGeometry, material: string, t: T.Matrix4, c: T.Color) {
     const pose = this.transform.clone().multiply(t)
-    const z = pose.elements[14],
+    const x = pose.elements[12],
+      z = pose.elements[14],
       ground = material == 'road' || material == 'walk'
-    const key = [geo.id, material, this.detail, Math.floor(z / 16)].join('/')
+    const key = [
+      geo.id,
+      material,
+      this.detail,
+      Math.floor(z / 18),
+      Math.round(x / 32),
+    ].join('/')
     if (!this.batches.has(key))
       this.batches.set(key, {
         geo,
@@ -314,28 +350,59 @@ export class World {
       )
     }
   }
+
+  private mount(b: Batch) {
+    const mesh = new T.InstancedMesh(b.geo, b.mat, b.poses.length)
+    b.poses.forEach((p, i) => {
+      mesh.setMatrixAt(i, p)
+      mesh.setColorAt(i, b.colors[i])
+    })
+    mesh.computeBoundingSphere()
+    if (b.ground) mesh.layers.set(1)
+    else if (!b.detail && !('GLOW' in (b.mat as T.ShaderMaterial).defines))
+      mesh.layers.enable(2)
+    mesh.matrixAutoUpdate = false
+    this.scene.add(mesh)
+    return mesh
+  }
   finish() {
     for (const b of this.batches.values()) {
-      const mesh = new T.InstancedMesh(b.geo, b.mat, b.poses.length)
-      b.poses.forEach((p, i) => {
-        mesh.setMatrixAt(i, p)
-        mesh.setColorAt(i, b.colors[i])
-      })
-      mesh.computeBoundingSphere()
-      if (b.detail) this.details.push(mesh)
-      if (b.ground) mesh.layers.set(1)
-      else if (!b.detail && !('GLOW' in (b.mat as T.ShaderMaterial).defines))
-        mesh.layers.enable(2)
-      this.scene.add(mesh)
+      const bounds = new T.Box3()
+      b.geo.computeBoundingBox()
+      for (const t of b.poses)
+        bounds.union(b.geo.boundingBox!.clone().applyMatrix4(t))
+      const { x, z } = bounds.getCenter(new T.Vector3()),
+        size = bounds.getSize(new T.Vector3())
+      if (b.detail)
+        this.sectors.push({ batch: b, x, z, r: Math.hypot(size.x, size.z) / 2 })
+      else this.solid.push(this.mount(b))
     }
     this.batches.clear()
     this.lights.build()
   }
   lod(cam: T.Camera, range: number) {
-    for (const mesh of this.details) {
-      const bounds = mesh.boundingSphere!
-      mesh.visible =
-        cam.position.distanceTo(bounds.center) < range + bounds.radius
+    const p = cam.position
+    if (this.lastRange === range && p.distanceToSquared(this.previous) < 0.64)
+      return
+    this.previous.copy(p)
+    this.lastRange = range
+    for (const s of this.sectors) {
+      const d = Math.hypot(p.x - s.x, p.z - s.z) - s.r
+      if (!s.mesh && d < range + 3) s.mesh = this.mount(s.batch)
+      if (s.mesh) {
+        s.mesh.visible = d < range
+        if (d > range + 9) {
+          s.mesh.removeFromParent()
+          s.mesh.dispose()
+          s.mesh = undefined
+        }
+      }
+    }
+    for (const b of this.solid) {
+      const { center: q, radius: r } = b.boundingSphere!
+      const offWing = Math.abs(p.x) < 9 && Math.abs(q.x) > 16 && q.y < 8
+      b.visible =
+        Math.hypot(p.x - q.x, p.z - q.z) - r < (offWing ? 23 : range + 30)
     }
   }
 }

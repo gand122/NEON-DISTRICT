@@ -1,3 +1,4 @@
+import type { ActionView } from './action'
 import * as T from 'three'
 import { Post, target } from './post'
 import { u } from './lighting'
@@ -48,6 +49,7 @@ export const defaults = {
 }
 export type Options = typeof defaults
 export class Engine {
+  action?: ActionView
   renderer = new T.WebGLRenderer({
     powerPreference: 'high-performance',
     antialias: false,
@@ -60,7 +62,7 @@ export class Engine {
   post = new Post(this.hdr)
   reflection = target(this.hdr, true)
   depth = target(false, true)
-  shadowCam = new T.OrthographicCamera(-18, 18, 47, -47, 1, 125)
+  shadowCam = new T.OrthographicCamera(-65, 65, 56, -56, 1, 125)
   shadowMat = new T.MeshDepthMaterial()
   shadowReady = false
   time = 0
@@ -110,7 +112,14 @@ export class Engine {
     fx.steam.visible = o.steam
     fx.halos.visible = o.bloom
     camera.position.set(p.x, p.y, p.z)
-    camera.rotation.set(p.pitch, p.yaw, 0, 'YXZ')
+    const b = this.action?.game.b
+    camera.rotation.set(b?.pitch ?? p.pitch, b?.yaw ?? p.yaw, 0, 'YXZ')
+    const fov = o.fov * (1 - 0.26 * (b?.ads || 0))
+    if (camera.fov !== fov) {
+      camera.fov = fov
+      camera.updateProjectionMatrix()
+    }
+    this.action?.update(dt, this.time)
     world.lod(camera, o.lod)
     if (o.shadows && !this.shadowReady) {
       renderer.setRenderTarget(this.depth)
@@ -135,6 +144,7 @@ export class Engine {
     }
     renderer.setRenderTarget(this.post.base)
     renderer.render(scene, camera)
+    this.action?.equipment.draw(this.action.game, renderer, camera.aspect)
     this.post.draw(renderer, o.bloom, o.ao)
   }
 }

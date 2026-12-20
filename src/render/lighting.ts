@@ -5,6 +5,7 @@ export const color = (rgb: number, scale = 1) =>
   new T.Color(rgb).multiplyScalar(scale)
 export const u = {
   time: { value: 0 },
+  flash: { value: new T.Vector4(0, 0, 0, 0) },
   fog: { value: 1 },
   lights: { value: null as T.Texture | null },
   shade: { value: null as T.Texture | null },
@@ -42,31 +43,41 @@ export class Lighting {
   }
   build() {
     // Bounded local light lists for 2 m tiles. Stores position / radius and linear intensity.
-    const data = new Float32Array(16 * 16 * 48 * 4)
-    for (let j = 0; j < 48; j++)
-      for (let i = 0; i < 16; i++) {
-        const x = i * 2 - 15,
-          z = j * 2 - 47
+    const data = new Float32Array(16 * 96 * 64 * 4)
+    for (let j = 0; j < 64; j++)
+      for (let i = 0; i < 96; i++) {
+        const x = i * 2 - 95,
+          z = j * 2 - 63
         const score = (l: (typeof this.lamps)[number]) =>
           l.power / (4 + (l.x - x) ** 2 + (l.z - z) ** 2 + (l.y - 1.6) ** 2)
         const top = this.lamps
-          .slice()
+          .filter(
+            (l) =>
+              Math.abs(l.x - x) < l.radius + 2 &&
+              Math.abs(l.z - z) < l.radius + 2,
+          )
           .sort((a, b) => score(b) - score(a))
           .slice(0, 8)
         top.forEach((l, k) =>
           data.set(
             [l.x, l.y, l.z, l.radius, l.rgb.r, l.rgb.g, l.rgb.b, 0],
-            ((j * 16 + i) * 16 + k * 2) * 4,
+            ((j * 96 + i) * 16 + k * 2) * 4,
           ),
         )
       }
-    u.lights.value = new T.DataTexture(data, 256, 48, T.RGBAFormat, T.FloatType)
+    u.lights.value = new T.DataTexture(
+      data,
+      1536,
+      64,
+      T.RGBAFormat,
+      T.FloatType,
+    )
     u.lights.value.needsUpdate = true
-    u.shade.value = paint('contacts', 768, 2304, (g) => {
+    u.shade.value = paint('contacts', 3072, 2048, (g) => {
       g.fillStyle = 'white'
-      g.fillRect(0, 0, 768, 2304)
-      g.translate(384, 1152)
-      g.scale(24, -24)
+      g.fillRect(0, 0, 3072, 2048)
+      g.translate(1536, 1024)
+      g.scale(16, -16)
       for (const [x, z, w, d, a, k] of this.contacts) {
         g.save()
         g.translate(x, z)

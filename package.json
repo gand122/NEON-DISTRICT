@@ -1,13 +1,15 @@
 {
   "name": "neon-district",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build && node scripts/standalone.mjs",
     "preview": "vite preview",
-    "test": "node scripts/test.mjs"
+    "test": "npm run test:sim && npm run test:browser",
+    "test:sim": "sh scripts/check.sh physics && sh scripts/check.sh combat && sh scripts/check.sh contract",
+    "test:browser": "node scripts/test.mjs && node scripts/playthrough.mjs && node scripts/encounter.mjs && node scripts/effects.mjs"
   },
   "dependencies": {
     "three": "0.180.0"

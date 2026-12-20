@@ -88,7 +88,7 @@ export function bar(w: World, x: number, width: number, lamps: boolean) {
       w.tube(a, 0.475, 1.22, 0.049, 0.424, steel)
       w.tube(a, 0.684, 1.22, 0.19, 0.07, 0x85291b)
       w.tube(a, 0.647, 1.22, 0.194, 0.026, black)
-      w.block(a, 1.22, 0.38, 0.38)
+      w.block(a, 1.22, 0.38, 0.38, 0, 0.75, 0.73, 'wood')
       for (let j = 0; j < 3; j++) {
         const b = a + j * 0.067 - 0.22
         w.tube(

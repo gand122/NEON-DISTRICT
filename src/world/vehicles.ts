@@ -50,7 +50,7 @@ export function vehicle(
       lift = wagon ? 0.125 : 0,
       back = wagon ? 1.83 : 1.75,
       roof = wagon ? 1.64 : 0.88
-    w.block(0, 0, 1.98, 4.59, 0, 1)
+    w.block(0, 0, 1.98, 4.59, 0, 1, 1.42 + lift, 'steel')
     w.shape(
       coachwork([
         [0.17, 0.82, -2.16, 2.13, 0.23, 0],

@@ -146,7 +146,7 @@ function kiosk(w: World, x: number, id: number) {
   w.box(x, 1.19, 0.995, 0.04, 2.01, 0.04, trim)
   w.glow(x, 1.92, 1, 1.18, 0.023, 0.03, 0xebfbff, 3.8)
   w.lamp(x, 1.8, 1.26, 0xaccdff, 3.5, 3.1)
-  w.block(x, 0.53, 1.33, 0.97)
+  w.block(x, 0.53, 1.33, 0.97, 0, 0.8, 2.24, 'steel')
 }
 function storefront(w: World, id: number, width: number, side: number) {
   const [jp, title, sub, c, kind] = premises[id],
@@ -213,8 +213,9 @@ function storefront(w: World, id: number, width: number, side: number) {
   w.box(door, 0.21, 0.45, 1.88, 0.15, 0.81, ash, 'wall')
   w.glow(door, 2.73, 0.34, 1.35, 0.04, 0.16, 0xffddb2, 3)
   w.lamp(door, 2.65, 0.62, 0xffb876, 3.2, 3)
-  w.block(0, 0.16, width, 0.55)
-  if (kind === 0 || kind === 3) w.block(sx, 0.67, main, 0.7)
+  w.block(0, 0.16, width, 0.55, 0, 0.85, 4.2, 'glass')
+  if (kind === 0 || kind === 3)
+    w.block(sx, 0.67, main, 0.7, 0, 0.8, 1.02, 'wood')
   for (const i of [-1, 1]) {
     const x = i * (width / 2 - 0.31)
     w.box(x, 2.13, 0.14, 0.56, 4.14, 0.65, 0x858580, 'wall')
@@ -426,7 +427,7 @@ export function buildings(w: World) {
       const x = 7.26 + rand() * 0.55
       w.frame(s * x, (a + b) * 0.5, (-s * PI) / 2, () => {
         const len = b - a
-        w.block(0, -4, len, 8)
+        w.block(0, -4, len, 8, 0, 0.85, 28)
         floors(w, len, id)
         storefront(w, id, len, s)
         for (const k of [-1, 1]) {
@@ -447,9 +448,9 @@ export function buildings(w: World) {
     }
     for (const z of s < 0 ? [21.8, -15.7] : [7.4, -29.6]) {
       w.frame(s * 13.9, z, (-s * PI) / 2, () => {
-        w.box(0, 4, 0, 4, 8, 0.35, ash, 'iron')
-        w.panel(0, 1.62, 0.2, 2.7, 2.93, 'machinery4')
-        w.block(0, 0, 4, 0.4)
+        w.box(0, 5.5, 0, 4, 5, 0.35, ash, 'iron')
+        w.box(0, 4.87, -0.57, 3.8, 3.19, 3.65, trim, 'iron')
+        w.block(0, 0, 4, 0.4, 0, 0, 8, 'steel', 3)
         w.glow(0, 3.28, 0.32, 2.74, 0.083, 0.15, red, 4)
         w.lamp(0, 3, 0.85, red, 21, 6, 2.6)
         w.panel(
@@ -458,7 +459,14 @@ export function buildings(w: World) {
           0.19,
           2.56,
           0.69,
-          sign(w, '立入禁止', 'R E S T R I C T E D', yellow, false, 2),
+          sign(
+            w,
+            s < 0 ? (z > 0 ? 'РЫНОК' : 'ДВОРЫ') : z > 0 ? 'ПОРТ' : 'СТВОР',
+            s < 0 ? (z > 0 ? 'БАР   /   ОТЛИВ' : 'КЛИНИКА') : 'СЕКТОР    12',
+            yellow,
+            false,
+            2,
+          ),
         )
         w.lamp(0.92, 3.4, 4.36, cyan, 15, 6)
         for (const side of [-1, 1]) {

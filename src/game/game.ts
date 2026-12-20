@@ -1,0 +1,243 @@
+import { Battle, type Cue } from './combat'
+import { Contract, initial } from './contract'
+import { spots, ids, type Id } from './places'
+import {
+  dist,
+  facing,
+  floor,
+  turn,
+  restricted,
+  type Point,
+} from '../simulation/space'
+import { Player } from '../simulation/player'
+
+const storageKey = 'minami.shift.2'
+const snapshot = (b: Battle, quest: Contract) => {
+  const { x, z, yaw, pitch, hp } = b.p
+  return JSON.stringify({
+    v: 2,
+    player: { x, z, yaw, pitch, hp },
+    quest: quest.s,
+    tracked: quest.tracked,
+    ammo: b.ammo,
+    reserve: b.reserve,
+    slot: b.slot,
+    pass: b.pass,
+    rage: b.rage,
+    guards: b.guards.map(({ x, z, yaw, hp, rounds, cursor }) => ({
+      x,
+      z,
+      yaw,
+      hp,
+      rounds,
+      cursor,
+    })),
+    people: b.people.map(({ x, z, yaw, fear, cursor }) => ({
+      x,
+      z,
+      yaw,
+      fear,
+      cursor,
+    })),
+  })
+}
+export class Game {
+  b: Battle
+  q: Contract
+  send: (cue: Cue) => void = () => {}
+  notice = ''
+  until = 0
+  pending = false
+  private suspended = ''
+  private checkpoint = ''
+  constructor(
+    public p: Player,
+    public storage?: Storage,
+  ) {
+    this.b = new Battle(p)
+    this.q = new Contract(this.b)
+    this.bind()
+  }
+  private bind() {
+    this.b.emit = (c) => this.send(c)
+    this.q.onChange = () => {
+      this.pending = true
+      if (this.q.s.ending && this.safe) this.save(true)
+    }
+  }
+  message(s: string) {
+    this.notice = s
+    this.until = this.b.time + 3
+  }
+  get nearby() {
+    const { p, b } = this
+    if (b.range || b.danger || !p.hp) return
+    let best = 3,
+      id: Id | undefined
+    for (const key of ids) {
+      const q = spots[key],
+        d = dist(q, p)
+      if (d > 2.8 || (q.npc >= 0 && b.people[q.npc].fear)) continue
+      const diff = Math.abs(turn(facing(p, q) - p.yaw))
+      if (diff > 1.16 && d > 1.17) continue
+      const value = d + 0.37 * diff
+      if (value >= best) continue
+      const y =
+        floor(q.x, q.z) +
+        (q.npc >= 0
+          ? 1.56
+          : ['core', 'supply', 'cache'].includes(key)
+            ? 0.79
+            : 1.63)
+      if (p.visible(p, { x: q.x, z: q.z, y })) {
+        id = key
+        best = value
+      }
+    }
+    return id
+  }
+  use() {
+    const id = this.nearby
+    if (!id || this.q.dialog) return false
+    this.b.relax()
+    this.q.interact(id)
+    return true
+  }
+  get safe() {
+    const p = this.p
+    return (
+      !this.b.range &&
+      !this.b.danger &&
+      p.hp > 0 &&
+      p.onGround &&
+      Math.abs(p.feet - floor(p.x, p.z)) < 0.01 &&
+      (!restricted(p) || this.b.pass || this.b.standDown) &&
+      p.clear(p.x, p.z, 1.76, undefined, 0.285)
+    )
+  }
+  get saved() {
+    try {
+      return this.checkpoint || this.storage?.getItem(storageKey) || ''
+    } catch {
+      return this.checkpoint
+    }
+  }
+  save(auto = false) {
+    if (!this.safe) {
+      if (!auto) this.message('Нужна безопасная точка на земле')
+      return false
+    }
+    this.checkpoint = snapshot(this.b, this.q)
+    this.pending = false
+    if (this.storage)
+      try {
+        this.storage.setItem(storageKey, this.checkpoint)
+        this.message(auto ? 'Контрольная точка' : 'Игра сохранена')
+        return true
+      } catch {}
+    this.message('Сохранено в памяти до закрытия страницы')
+    return true
+  }
+  private restore(data: string) {
+    try {
+      const v = JSON.parse(data),
+        p = this.p,
+        { x, z, yaw, pitch, hp } = v.player
+      if (
+        v.v !== 2 ||
+        ![x, z, yaw, pitch, hp, ...v.ammo, ...v.reserve].every(
+          Number.isFinite,
+        ) ||
+        hp <= 0 ||
+        hp > 100 ||
+        ![0, 1].includes(v.slot) ||
+        !v.quest
+      )
+        return false
+      const b = new Battle(p),
+        q = new Contract(b)
+      q.s = { ...initial(), ...v.quest }
+      q.tracked = v.tracked
+      Object.assign(b, {
+        slot: v.slot,
+        ammo: v.ammo,
+        reserve: v.reserve,
+        pass: !!v.pass,
+        rage: !!v.rage,
+      })
+      b.guards.forEach((g, i) => {
+        Object.assign(g, v.guards[i])
+        if (!g.hp) {
+          g.mode = 'down'
+          g.fall = 1
+        } else if (!g.rounds) g.loading = 1
+      })
+      b.resolve(q.s.ending)
+      b.people.forEach((a, i) => Object.assign(a, v.people[i]))
+      if (
+        Math.abs(x) < 56 &&
+        z > -46 &&
+        z < 42.61 &&
+        p.clear(x, z, 1.76, undefined, 0.284) &&
+        (!restricted({ x, z }) || b.standDown || b.pass)
+      )
+        p.place(x, z, yaw, pitch)
+      else p.place(-0.18, 40.4, 0.006, 0.12)
+      p.hp = hp
+      this.b = b
+      this.q = q
+      this.bind()
+      this.pending = false
+      return true
+    } catch {
+      return false
+    }
+  }
+  load() {
+    const ok = !!this.saved && this.restore(this.saved)
+    if (ok) this.message('Контрольная точка загружена')
+    return ok
+  }
+  restart() {
+    this.p.place(-0.18, 40.4, 0.006, 0.12)
+    this.p.hp = 100
+    this.b = new Battle(this.p)
+    this.q = new Contract(this.b)
+    this.bind()
+    this.save()
+  }
+  training() {
+    if (this.b.range) {
+      const ok = this.restore(this.suspended)
+      if (ok) this.message('Возвращение в район')
+      return ok
+    }
+    if (!this.safe) {
+      this.message('В тир можно войти из безопасной точки')
+      return false
+    }
+    this.suspended = snapshot(this.b, this.q)
+    this.p.place(78, 6)
+    this.p.hp = 100
+    this.b = new Battle(this.p)
+    this.b.range = true
+    this.q = new Contract(this.b)
+    this.bind()
+    this.message('Тир   /   выход через меню паузы')
+    return true
+  }
+  tick(dt: number) {
+    if (!this.p.hp || this.q.dialog) return
+    const steps = Math.ceil(dt * 60)
+    for (let i = 0; i < steps && this.p.hp; i++) this.b.tick(dt / steps)
+    if (this.pending && this.safe) this.save(true)
+  }
+  route(): Point[] {
+    const goal = this.q.goal
+    if (!goal || this.b.range) return []
+    const dest = spots[goal[0]]
+    if (dist(this.p, dest) < 3) return [dest]
+    const safe = !this.b.pass && !restricted(this.p) && !restricted(dest)
+    return this.b.nav.path(this.p, dest, true, safe)
+  }
+}
