@@ -60,7 +60,7 @@ vec3 local(vec3 n,vec3 v,vec3 albedo,float r,float m,vec3 f0){
  vec3 light=vec3(0.);
  ivec2 cell=ivec2(clamp(floor(P.xz*.5)+vec2(48.,32.),vec2(0.),vec2(95.,63.)));
  for(int i=0;i<8;i++){
-   ivec2 id=ivec2(cell.x*16+i*2,cell.y);
+   ivec2 id=ivec2(cell.x*16+i*2,cell.y+(P.y<-.3?64:0));
    vec4 lamp=texelFetch(lights,id,0);
    vec3 L=lamp.xyz-P;
    float d2=dot(L,L),nl=dot(n,L);
@@ -146,13 +146,14 @@ void main(){
  float wave=(length(ring)-t*.32);
  vec2 slope=ring/(length(ring)+.0001);
  float ripple=sin(wave*116.)*exp(-abs(wave)*25.)*(1.-t);
- n.xz+=(rip*.025+slope*ripple*.162*(.4+pool))*rainOn;
- ao*=mix(1.,texture2D(shade,P.xz/vec2(192.,128.)+.5).r,shadows);
+ n.xz+=(rip*.025+slope*ripple*.162*(.4+pool))*rainOn*step(-.4,P.y);
+ if(P.y>-.4) ao*=mix(1.,texture2D(shade,P.xz/vec2(192.,128.)+.5).r,shadows);
  #endif
  float hemi=sat(n.y*.48+.52);
  float sun=max(0.,dot(n,normalize(vec3(-.25,1.,-.37))));
  vec3 sky=mix(vec3(.029,.044,.065),vec3(.19,.30,.425),hemi);
  sky+=vec3(.19,.27,.39)*sun*visibility();
+ if(P.y<-.48) sky*=.28;
  vec3 f0=mix(vec3(.04),c,m);
  vec3 R=reflect(-V,n);
  vec3 env=vec3(.043,.082,.14)*(.2+1.4*sat(R.y+.28));

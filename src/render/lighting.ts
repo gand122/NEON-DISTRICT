@@ -43,16 +43,21 @@ export class Lighting {
   }
   build() {
     // Bounded local light lists for 2 m tiles. Stores position / radius and linear intensity.
-    const data = new Float32Array(16 * 96 * 64 * 4)
-    for (let j = 0; j < 64; j++)
+    const data = new Float32Array(16 * 96 * 128 * 4)
+    for (let j = 0; j < 128; j++)
       for (let i = 0; i < 96; i++) {
         const x = i * 2 - 95,
-          z = j * 2 - 63
+          z = (j % 64) * 2 - 63
         const score = (l: (typeof this.lamps)[number]) =>
-          l.power / (4 + (l.x - x) ** 2 + (l.z - z) ** 2 + (l.y - 1.6) ** 2)
+          l.power /
+          (4 +
+            (l.x - x) ** 2 +
+            (l.z - z) ** 2 +
+            (l.y - (j >= 64 ? -2 : 1.6)) ** 2)
         const top = this.lamps
           .filter(
             (l) =>
+              (j >= 64 ? l.y < 0 : l.y >= 0) &&
               Math.abs(l.x - x) < l.radius + 2 &&
               Math.abs(l.z - z) < l.radius + 2,
           )
@@ -68,7 +73,7 @@ export class Lighting {
     u.lights.value = new T.DataTexture(
       data,
       1536,
-      64,
+      128,
       T.RGBAFormat,
       T.FloatType,
     )

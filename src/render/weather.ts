@@ -34,6 +34,8 @@ export function weather(world: World) {
    a=(1.-t)*smoothstep(.4,2.,d)*(1.-smoothstep(8.,12.,d))*(.023+.196*fract(position.z));
    if(abs(p.x)>5.92&&abs(p.x)<16.&&p.y<3.)a=0.;
  if(p.x>65.||(abs(p.x+40.)<8.&&abs(p.z-33.)<6.)||(abs(p.x+42.)<7.&&abs(p.z+4.)<5.)||(abs(p.x-44.5)<6.5&&abs(p.z+40.)<5.))a=0.;
+   if((p.x<-45.45&&p.z>2.45&&p.z<9.06&&p.y<8.5)||(p.x>45.4&&p.z>18.95&&p.z<26.05&&p.y<5.)
+   ||(p.y<3.22&&((abs(p.x+25.)<3.12&&abs(p.z-11.3)<1.86)||(abs(p.x+36.)<3.15&&abs(p.z-17.4)<2.35))))a=0.;
    p+=t*vec3(-.017,.11+.13*fract(position.y),0.);
    gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
   }`,

@@ -11,6 +11,7 @@
     "test:sim": "sh scripts/check.sh physics && sh scripts/check.sh combat && sh scripts/check.sh contract",
     "test:input": "node scripts/input.mjs && node scripts/navigation.mjs",
     "test:browser": "node scripts/test.mjs && node scripts/playthrough.mjs && node scripts/encounter.mjs && node scripts/effects.mjs",
+    "test:city": "node scripts/city.mjs",
     "test:gunplay": "node scripts/gunplay.mjs"
   },
   "dependencies": {

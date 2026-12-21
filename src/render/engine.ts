@@ -1,3 +1,4 @@
+import { galleryFloor, belowRoad } from '../simulation/levels'
 import type { ActionView } from './action'
 import * as T from 'three'
 import { Post, target } from './post'
@@ -71,6 +72,7 @@ export class Engine {
     const renderer = this.renderer
     renderer.info.autoReset = false
     this.camera.layers.enable(1)
+    this.camera.layers.enable(3)
     this.world.scene.background = new T.Color(0.026, 0.079, 0.13)
     this.reflection.texture.generateMipmaps = true
     this.reflection.texture.minFilter = T.LinearMipmapLinearFilter
@@ -145,8 +147,9 @@ export class Engine {
     u.reflectOn.value = +o.reflections
     if (o.reflections) {
       mirror.copy(camera)
-      mirror.layers.set(0)
-      mirror.position.y = -p.y
+      mirror.layers.set(belowRoad(p.x, p.z, p.feet) ? 3 : 0)
+      mirror.position.y =
+        (belowRoad(p.x, p.z, p.feet) ? 2 * galleryFloor : 0) - p.y
       const dir = camera.getWorldDirection(new T.Vector3())
       dir.y *= -1
       mirror.up.set(0, -1, 0)

@@ -179,12 +179,42 @@ function storefront(w: World, id: number, width: number, side: number) {
       0xffffff,
       kind === 2 ? 1.64 : 1,
     )
-    for (let i = 0; i < 5; i++) {
-      const x = sx + main * (i / 4 - 0.5)
+    const panes = [4, 3, 5, 2][id % 4]
+    if (id % 4 === 0) {
+      for (let j = 0; j < 7; j++)
+        w.box(
+          sx,
+          2.77 - j * 0.073,
+          0.543,
+          main,
+          0.039,
+          0.127,
+          0xbd9861,
+          'wood',
+          0,
+          0.23,
+        )
+    } else if (id % 4 === 1) {
+      w.box(
+        sx,
+        2.92,
+        0.563,
+        main + 0.38,
+        0.095,
+        1.07,
+        0x366476,
+        'sheet',
+        0,
+        0.14,
+      )
+      w.glow(sx, 2.78, 1.056, main - 0.21, 0.048, 0.077, c, 1.47)
+    }
+    for (let i = 0; i <= panes; i++) {
+      const x = sx + main * (i / panes - 0.5)
       w.box(x, 1.6, 0.39, 0.066, 2.71, 0.26, trim, 'steel')
       if (i == 1 || i == 2) w.tube(x + 0.1, 1.52, 0.55, 0.026, 0.55, ash)
     }
-    for (const y of [0.31, 0.84, 2.49, 2.81])
+    for (const y of id % 3 === 0 ? [0.31, 0.84, 2.49, 2.81] : [0.34, 2.72])
       w.box(sx, y, 0.391, main, 0.054, 0.21, trim, 'steel')
     w.lamp(
       sx,

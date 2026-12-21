@@ -132,7 +132,9 @@ try {
           }
         } else {
           engine.settings.fov = 49
-          const a = [...b.people, ...b.guards][index]
+          const a = [...b.people, ...b.guards].find(
+            (actor) => actor.id === index,
+          )
           const theta =
             index === 0 ? 1.69 : index === 1 ? 2.93 : -Math.atan2(-a.x, -a.z)
           p.place(

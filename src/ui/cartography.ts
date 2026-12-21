@@ -1,3 +1,4 @@
+import { landmarks } from '../game/exploration'
 import {
   clamp,
   floor,
@@ -26,9 +27,9 @@ const buildings = [
 ] as const
 const districts = [
   ['Х И Г А С И', -36, -29],
-  ['Р Ы Н О К', -30, 20.8],
+  ['Р Ы Н О К', -33, 21.6],
   ['С Т В О Р', 34, -22],
-  ['П О Р Т', 36, 25],
+  ['П О Р Т', 33, 27.1],
   ['М И Н А М И', 0, -2],
 ] as const
 type Ctx = CanvasRenderingContext2D
@@ -187,6 +188,7 @@ export class Cartography {
     'Мини-карта с маршрутом и направлением взгляда',
   )
   private plan = canvas(byId('plan'), 'План улиц и проходов')
+  private openDoor = false
   private previous = ''
   private list = byId('mapList')
   private buttons = new Map<Id, HTMLButtonElement>()
@@ -195,6 +197,7 @@ export class Cartography {
     private navigation: Guidance,
   ) {
     this.sheet = survey(game.p)
+    this.openDoor = game.explored.release
     new ResizeObserver(() => {
       if (this.plan.clientWidth) this.large()
     }).observe(byId('plan'))
@@ -216,6 +219,9 @@ export class Cartography {
       p.z.toFixed(2),
       p.yaw.toFixed(3),
       route?.id,
+      p.feet < -0.3,
+      this.game.explored.release,
+      ...landmarks.map((l) => this.game.explored[l.place]),
       status,
     ].join('/')
     if (hash === this.previous) return
@@ -310,6 +316,11 @@ export class Cartography {
       : clamp(p.z - h / (2 * scale), top, top + height - h / scale)
     const X = (x: number) => (x - x0) * scale,
       Y = (z: number) => (z - z0) * scale
+    const explored = this.game.explored
+    if (this.openDoor !== explored.release) {
+      this.openDoor = explored.release
+      this.sheet = survey(p)
+    }
     c.drawImage(this.sheet, X(left), Y(top), width * scale, height * scale)
     c.lineJoin = 'round'
     c.lineCap = 'round'
@@ -352,6 +363,38 @@ export class Cartography {
         name,
         X(x) + (large && z === -8 ? 12 : 0),
         y,
+        large ? clamp(w / 62, 8, 12) : 9,
+        aqua,
+      )
+    }
+    const underground = p.feet < -0.3
+    if (underground || (explored.west && explored.east)) {
+      c.save()
+      c.beginPath()
+      c.moveTo(X(-29), Y(16))
+      c.lineTo(X(29), Y(16))
+      c.strokeStyle = underground ? '#09232ef2' : '#08232ea4'
+      c.lineWidth = scale * 3
+      c.stroke()
+      c.strokeStyle = '#7edff5'
+      c.setLineDash([6, 4])
+      c.lineWidth = 1.6
+      c.stroke()
+      c.restore()
+    }
+    for (const l of landmarks) {
+      if (!explored[l.place]) continue
+      const x = X(l.x),
+        y = Y(l.z)
+      c.fillStyle = '#06131b'
+      c.fillRect(x - 4, y - 4, 8, 8)
+      c.strokeStyle = aqua
+      c.lineWidth = 1.55
+      c.strokeRect(x - 3.5, y - 3.5, 7, 7)
+      label(
+        l.name,
+        x + (l.place === 'shop' ? 6 : 0),
+        y + (['home', 'west', 'east'].includes(l.place) ? -11 : 12),
         large ? clamp(w / 62, 8, 12) : 9,
         aqua,
       )

@@ -1,3 +1,5 @@
+import { furnishings, apartment, workshop } from './rooms'
+import { tunnel } from './tunnel'
 import {
   World,
   PI,
@@ -72,7 +74,17 @@ function facade(
       const dx = b * (i + 0.5) - len / 2,
         h = industrial ? 9 + rand() * 12 : 17 + rand() * 23
       const c = pick([0x777e81, 0xa89b80, 0x787c77, 0x627788])
-      w.box(dx, h / 2, -1.62, b, h, 3.2, c, 'wall')
+      const bay = Math.abs(Math.round(x * 1.72 + z * 2.7) + i * 7) % 5
+      w.box(
+        dx,
+        h / 2,
+        -1.62,
+        b,
+        h,
+        3.2,
+        c,
+        bay === 3 ? 'cracks' : bay === 1 ? 'sheet' : 'wall',
+      )
       w.box(
         dx,
         2,
@@ -81,7 +93,7 @@ function facade(
         3.92,
         0.1,
         industrial ? ivory : ash,
-        'shutter',
+        ['shutter', 'sheet', 'cracks', 'wood', 'iron'][bay],
       )
       const levels = Math.floor((h - 4.1) / 9)
       for (let q = 0; q < levels; q++) {
@@ -91,11 +103,42 @@ function facade(
           0.025,
           b - 0.44,
           8.82,
-          'tile5',
+          bay === 2 || bay === 0 ? 'windows' : 'tile5',
           0,
           industrial ? 0x8ac0d7 : 0xffffff,
         )
         w.box(dx, 4.11 + 9 * q, 0.19, b, 0.236, 0.74, trim, 'steel')
+        if (!industrial && (bay === 0 || bay === 3)) {
+          const y = 7.21 + q * 9,
+            px = dx + (q % 2 ? 1 : -1) * 0.132 * b
+          w.box(px, y, 0.61, b * 0.57, 0.21, 1.32, c, 'cracks')
+          w.box(px, y + 0.54, 1.23, b * 0.56, 0.73, 0.079, 0x477579, 'sheet')
+          w.box(px, y + 1.04, 1.23, b * 0.58, 0.06, 0.085, trim, 'iron')
+          for (let j = -2; j <= 2; j++)
+            w.box(px + b * 0.137 * j, y + 0.57, 1.27, 0.058, 1, 0.083, steel)
+          w.glow(
+            px,
+            y - 0.12,
+            0.51,
+            b * 0.39,
+            0.051,
+            0.056,
+            q % 2 ? cyan : amber,
+            1.34,
+          )
+        } else if (industrial && bay % 2 === 0) {
+          for (let j = 0; j < 3; j++)
+            w.box(
+              dx + b * (j * 0.26 - 0.26),
+              8.62 + q * 9,
+              0.14,
+              0.27,
+              8.9,
+              0.45,
+              0xb88541,
+              'iron',
+            )
+        }
       }
       w.box(dx, h - 0.3, 0, b, 0.48, 1.09, steel, 'steel')
       w.tube(dx - b / 2 + 0.24, h * 0.5, 0.204, 0.13, h, steel)
@@ -115,18 +158,96 @@ function facade(
         b * 0.48,
         2.98,
         pick(
-          industrial
-            ? ['tile3', 'machinery1', 'machinery4']
-            : ['machinery2', 'machinery5', 'machinery4'],
+          !industrial && bay === 3
+            ? ['shops2', 'shops1', 'shops0']
+            : bay === 0
+              ? ['tile3', 'shutter', 'sheet']
+              : industrial
+                ? ['tile3', 'machinery1', 'machinery4']
+                : ['machinery2', 'machinery5', 'machinery4'],
         ),
       )
       const light = industrial
         ? pick([amber, red, 0x8ddfff])
         : pick([0x8ffaff, 0xff6580, amber])
-      w.glow(dx, 3.68, 0.37, b * 0.4, 0.057, 0.21, light, 4)
+      if (bay === 1 || bay === 3) {
+        w.box(
+          dx,
+          3.46,
+          0.57,
+          b * 0.85,
+          0.11,
+          1.31,
+          bay === 3 ? 0xb36436 : 0x436166,
+          'sheet',
+          0,
+          0.18,
+        )
+        for (let j = -1; j <= 1; j++)
+          w.line(
+            dx + b * 0.37 * j,
+            3.38,
+            1.06,
+            dx + b * 0.37 * j,
+            3.99,
+            0.04,
+            0.039,
+            steel,
+          )
+        if (bay === 3)
+          for (let j = 0; j < 5; j++)
+            w.box(
+              dx + 0.69 + b * 0.115 * (j - 2),
+              1.71,
+              0.105,
+              0.065,
+              3.14,
+              0.11,
+              trim,
+            )
+      } else if (bay === 2) {
+        for (let j = 0; j < 3; j++)
+          w.line(
+            dx - b * 0.392 + j * 0.127,
+            0.12,
+            0.246,
+            dx - b * 0.392 + j * 0.127,
+            6.42,
+            0.246,
+            0.059,
+            j === 1 ? yellow : steel,
+          )
+        for (let j = 0; j < 7; j++)
+          w.box(
+            dx + 0.63,
+            3.14 - j * 0.115,
+            0.166,
+            b * 0.48,
+            0.065,
+            0.19,
+            c,
+            'steel',
+            0,
+            0.3,
+          )
+      }
+      w.glow(
+        dx,
+        bay % 2 ? 3.29 : 3.68,
+        bay % 2 ? 1.14 : 0.37,
+        b * (bay === 0 ? 0.73 : 0.4),
+        0.057,
+        0.21,
+        light,
+        bay === 2 ? 2 : 4,
+      )
       w.lamp(dx, 3.4, 0.84, light, 22, 8)
       w.fine(() => {
-        for (const s of [-1, 1]) {
+        for (const s of bay === 3
+          ? []
+          : bay === 0
+            ? [-1, 1]
+            : [bay % 2 ? 1 : -1]) {
           w.box(dx + s * b * 0.32, 4.96, 0.29, 1.28, 1.17, 0.61, ash, 'steel')
           w.panel(dx + s * b * 0.32, 4.96, 0.604, 1.24, 1.12, 'machinery0')
         }
@@ -309,8 +430,33 @@ function interior(w: World, bar: boolean) {
     }
     if (bar) {
       for (const px of [3.83, 6.31]) {
-        slab(w, px, 2.85, 1.35, 1.28, 1.28, 0x802620, 'plain')
-        w.box(px, 1.54, 2.85, 1.39, 0.068, 1.36, 0x663829, 'paint')
+        w.block(px, 2.85, 1.35, 1.28, 0, 0.81, 1.57, 'wood')
+        w.box(px, 1.54, 2.85, 1.39, 0.068, 1.36, 0xbd7745, 'wood')
+        w.box(px, 1.479, 2.85, 1.32, 0.068, 1.29, trim, 'steel')
+        w.tube(px, 1.046, 2.85, 0.13, 0.85, 0xb15b3e, 'iron')
+        w.tube(px, 0.68, 2.85, 0.45, 0.117, steel, 'iron')
+        for (const s of [-1, 1]) {
+          w.box(
+            px + 0.23 * s,
+            1.582,
+            2.85 + 0.35 * s,
+            0.37,
+            0.012,
+            0.26,
+            0x611e26,
+            'plain',
+            0.14 * s,
+          )
+          w.tube(
+            px + 0.24 * s,
+            1.591,
+            2.85 + 0.35 * s,
+            0.107,
+            0.017,
+            ivory,
+            'paint',
+          )
+        }
       }
       for (let i = 0; i < 4; i++) {
         const px = -i * 1.56
@@ -344,7 +490,17 @@ function interior(w: World, bar: boolean) {
 function stall(w: World, x: number, z: number, a: number, i: number) {
   w.frame(x, z, a, () => {
     const col = [0xff6153, amber, 0x5be7ff, 0xfd4986][i % 4]
-    slab(w, 0, 0, 5.8, 2.9, 1, steel, 'iron')
+    if (i === 1) {
+      slab(w, 0, 1.08, 5.8, 0.74, 1, steel, 'iron')
+      w.box(0, 1.02, 1.08, 5.91, 0.068, 0.77, 0xbb7b39, 'wood')
+      for (const x of [-1.52, -0.65, 1.02])
+        w.prop('pot_enamel_01', x, 1.056, 1, 1.76, 0.29 + x)
+      w.tube(0, 1.086, 1.13, 0.14, 0.062, ivory, 'paint')
+      w.tube(0, 1.133, 1.13, 0.098, 0.061, 0x964623)
+      w.prop('plastic_crate_02', 2.2, 1.06, 1, 1.11, 0.04)
+    } else slab(w, 0, 0, 5.8, 2.9, 1, steel, 'iron')
+    if (i === 7)
+      w.box(-1.68, 2.88, 2.11, 3.54, 0.073, 1.46, 0x753331, 'sheet', 0, 0.13)
     w.box(0, 1.94, -1.3, 5.7, 2.67, 0.17, trim, 'steel')
     w.block(0, -1.3, 5.7, 0.17, 0, 0.8, 3.28, 'steel')
     for (const j of [-1, 1]) {
@@ -390,36 +546,67 @@ function stall(w: World, x: number, z: number, a: number, i: number) {
         'СВЯЗЬ',
         'НОЧНАЯ',
       ][i],
-      '南港    •    市場',
+      [
+        'ＣＩＴＲＵＳ',
+        'НОЧНАЯ  КУХНЯ',
+        'FM   /   92.4',
+        'ДО  УТРА',
+        'СЕЗОН',
+        '南港    •    市場',
+        'РЕМОНТ   /   SIM',
+        'ЛАВКА',
+      ][i],
       col,
     )
     w.lamp(0, 2.39, 1.3, col, 20, 7)
     w.fine(() => {
+      if (i === 2 || i === 6) {
+        w.prop('boombox', 0, 1.01, 1, 1.1, 0.06)
+        w.prop('cardboard_box_01', 1.62, 1, 1.05, 1.13, 0.14)
+        w.prop('metal_toolbox', -1.24, 1, 1, 1.22, -0.26)
+        w.panel(-0.63, 2.06, -1.191, 2.26, 1.36, 'machinery3')
+      } else if (i === 5 || i === 7) {
+        w.prop('plastic_crate_02', -1.88, 1, 1, 1.53, 0.04)
+        for (let j = 0; j < 4; j++)
+          w.prop('pot_enamel_01', j * 0.83 - 0.76, 1, 1.11, 1.34 + j * 0.25, j)
+      }
       for (let j = 0; j < 8; j++) {
         const px = j * 0.74 - 2.6
-        w.box(px, 1, 1, 0.67, 0.22, 0.79, 0x743c21, 'plain')
-        w.tube(
-          px,
-          2.38,
-          1.56,
-          0.127,
-          0.292,
-          j % 2 ? col : 0xffae5f,
-          'lit',
-          0,
-          0,
-          1.45,
-        )
-        for (let k = 0; k < 6; k++)
+        if ([0, 3, 4].includes(i))
+          w.box(px, 1, 1, 0.67, 0.22, 0.79, 0x743c21, 'plain')
+        if (i === 1 || i % 4 === 0 || j % 3 === 1)
           w.tube(
-            px + (k % 3) * 0.16 - 0.16,
-            1.17,
-            1.22 - Math.floor(k / 3) * 0.25,
-            0.078,
-            0.17 + [0.12, 0, 0.05][k % 3],
-            pick([red, yellow, ivory, 0x82c659]),
-            'paint',
+            px,
+            2.38,
+            1.56,
+            0.127,
+            0.292,
+            j % 2 ? col : 0xffae5f,
+            'lit',
+            0,
+            0,
+            1.45,
           )
+        for (let k = 0; k < 6; k++) {
+          const tint = pick([red, yellow, ivory, 0x82c659])
+          if (i === 0 || i === 4) {
+            w.fruit(
+              px + (k % 3) * 0.183 - 0.181,
+              1.18,
+              1.21 - Math.floor(k / 3) * 0.27,
+              i === 4 ? (j % 2 ? 0xa9d342 : 0xd43c22) : 0xef9332,
+            )
+          } else if (i === 3)
+            w.tube(
+              px + (k % 3) * 0.16 - 0.16,
+              1.17,
+              1.22 - Math.floor(k / 3) * 0.25,
+              0.078,
+              0.17 + [0.12, 0, 0.05][k % 3],
+              tint,
+              'paint',
+            )
+        }
       }
     })
   })
@@ -451,7 +638,7 @@ function market(w: World) {
   interior(w, false)
   for (const [x, z, a, i] of [
     [-25, 27, PI, 0],
-    [-25, 12, 0, 1],
+    [-25, 11.3, 0, 1],
     [-51, 12, PI / 2, 2],
     [-51, 21, PI / 2, 3],
     [-37, 9, 0, 4],
@@ -461,10 +648,17 @@ function market(w: World) {
   ])
     stall(w, x, z, a, i)
   for (const z of [6, 15, 23, 34])
-    cable(w, -56, -16, z, z === 34 ? 11 : 6.25, z === 15 ? amber : 0xff4234)
+    cable(
+      w,
+      z === 6 ? -42.8 : -56,
+      -16,
+      z,
+      z === 34 ? 11 : 6.25,
+      z === 15 ? amber : 0xff4234,
+    )
   billboard(w, 2, -55.05, 9, 19, 8, PI / 2)
   billboard(w, 3, -16.78, 8, 30, 7.36, -PI / 2)
-  w.vents.push([-25, 0.16, 15], [-47, 0.16, 22], [-32, 0.15, 36])
+  w.vents.push([-47, 0.16, 22], [-32, 0.15, 36])
   for (const [x, z, wd, d] of [
     [-26, -8, 8, 13],
     [-44, -23, 10, 9],
@@ -521,6 +715,11 @@ function container(w: World, x: number, z: number, a = 0, c = 0xa35031) {
 }
 function dock(w: World) {
   vehicle(w, 25, 22, 0.03, 0x365259, 1)
+  w.prop('metal_tool_chest', 27.11, 0.148, 22.94, 1.05, -PI / 2)
+  w.prop('small_oil_can_01', 27.11, 0.813, 22.99, 1.1, 0.68)
+  w.block(27.11, 22.94, 0.45, 0.72, 0, 0.61, 0.84, 'steel')
+  w.prop('metal_toolbox', 26.23, 0.15, 19.92, 1.1, 0.2)
+  w.lamp(26.42, 1.58, 20.13, 0xffcb82, 5, 4)
   vehicle(w, 42, 13, PI, 0xa8bec5, 2)
   container(w, 48, 34, PI / 2)
   container(w, 22, 35)
@@ -562,7 +761,7 @@ function dock(w: World) {
   }
   for (const [x, z] of [
     [26, 29],
-    [46, 24],
+    [44.34, 24],
     [44, -2],
     [22, 10],
   ]) {
@@ -722,7 +921,25 @@ function gallery(w: World) {
 }
 export function extension(w: World) {
   for (const s of [-1, 1]) {
-    w.panel(s * 35.4, 0.146, -1, 42, 90, 'walk', 0, 0xcbced1, 0.75, -PI / 2)
+    // Keep an actual opening above each stairwell.
+    for (const [a, b, c, d] of [
+      [14.4, 56.4, -46, 14.35],
+      [14.4, 56.4, 17.65, 44],
+      [14.4, 19, 14.35, 17.65],
+      [29, 56.4, 14.35, 17.65],
+    ])
+      w.panel(
+        (s * (a + b)) / 2,
+        0.146,
+        (c + d) / 2,
+        b - a,
+        d - c,
+        'walk',
+        0,
+        0xcbced1,
+        0.75,
+        -PI / 2,
+      )
     w.block(0, s * 43.1, 32, 1, 0, 0, 6)
     w.block(s * 56.5, -1, 1, 90, 0, 0, 35)
     facade(w, s * 56.08, -1, (-s * PI) / 2, 90, s > 0)
@@ -743,6 +960,10 @@ export function extension(w: World) {
   dock(w)
   factory(w)
   gallery(w)
+  furnishings(w)
+  apartment(w)
+  workshop(w)
+  tunnel(w)
   for (const id of ids) {
     const spot = spots[id]
     if (spot.npc >= 0 || id === 'service') continue

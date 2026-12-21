@@ -14,8 +14,45 @@
 | [Metal Trash Can](https://polyhaven.com/a/metal_trash_can) | GurJas Studios | металлические баки |
 | [Concrete Road Barrier 02](https://polyhaven.com/a/concrete_road_barrier_02) | Amal Kumar | бетонные блоки |
 | [Trashbag](https://polyhaven.com/a/trashbag) | Benny Weimer | мешки с мусором |
-
 | [Service Pistol](https://polyhaven.com/a/service_pistol) | Mateusz Sadek | sidearm.glb, «Грань». Сохранены рама, затвор, курок, спуск и магазин. Убраны запасные части, изменены текстуры и положение магазина |
+
+
+## Жилые помещения, рынок и переход Т-4
+
+Для обновления использованы модели и материалы [Poly Haven](https://polyhaven.com/license) по лицензии [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Ссылки ниже ведут на страницы исходных ресурсов. Модели упрощены и переведены в GLB с meshopt и встроенными текстурами. Тиски зафиксированы в исходной позе. Карты цвета, нормалей и упакованные карты свойств поверхностей сохранены в WebP. Жители используют имеющиеся скелеты MakeHuman. Движения заданы в коде игры.
+
+| Исходный ресурс | Авторы по каталогу Poly Haven | Файл или префикс в src/assets |
+|---|---|---|
+| [Herringbone Parquet](https://polyhaven.com/a/herringbone_parquet) | Jenelle van Heerden, Sergej Majboroda | oak |
+| [Cracked Concrete](https://polyhaven.com/a/cracked_concrete) | Dimitrios Savva | cracks |
+| [Corrugated Iron 03](https://polyhaven.com/a/corrugated_iron_03) | Charlotte Baglioni | sheet |
+| [Wood Table 001](https://polyhaven.com/a/wood_table_001) | Dimitrios Savva, Rico Cilliers | wood |
+| [Plastered Wall 02](https://polyhaven.com/a/plastered_wall_02) | Charlotte Baglioni | plaster |
+| [Sofa 03](https://polyhaven.com/a/sofa_03) | Fran Calvente | sofa_03.glb |
+| [Vintage Day Bed](https://polyhaven.com/a/vintage_day_bed) | Aron Łyczek | vintage_day_bed.glb |
+| [Throw Pillows 01](https://polyhaven.com/a/throw_pillows_01) | Serhii Khromov | throw_pillows_01.glb |
+| [Metal Office Desk](https://polyhaven.com/a/metal_office_desk) | Ulan Cabanilla | metal_office_desk.glb |
+| [Desk Lamp Arm 01](https://polyhaven.com/a/desk_lamp_arm_01) | Yann Kervran, Kuutti Siitonen | desk_lamp_arm_01.glb |
+| [Boombox](https://polyhaven.com/a/boombox) | Thomas Paul Mouilleron | boombox.glb |
+| [Cardboard Box 01](https://polyhaven.com/a/cardboard_box_01) | Rahul Chaudhary | cardboard_box_01.glb |
+| [Potted Plant 02](https://polyhaven.com/a/potted_plant_02) | Rico Cilliers | potted_plant_02.glb |
+| [Pot Enamel 01](https://polyhaven.com/a/pot_enamel_01) | Kuutti Siitonen | pot_enamel_01.glb |
+| [Vintage Video Camera](https://polyhaven.com/a/vintage_video_camera) | James Ray Cock, Jenelle van Heerden | vintage_video_camera.glb |
+| [Steel Frame Shelves 01](https://polyhaven.com/a/steel_frame_shelves_01) | James Ray Cock | steel_frame_shelves_01.glb |
+| [Metal Tool Chest](https://polyhaven.com/a/metal_tool_chest) | Yann Kervran, John Hutcheson | metal_tool_chest.glb |
+| [Tool Cart](https://polyhaven.com/a/tool_cart) | Savva Zakharov | tool_cart.glb |
+| [Old Tyre](https://polyhaven.com/a/old_tyre) | MP | old_tyre.glb |
+| [Bench Vice 01](https://polyhaven.com/a/bench_vice_01) | Yann Kervran, Antanas Kep | bench_vice_01.glb |
+| [Drill Press 01](https://polyhaven.com/a/drill_press_01) | Viktor | drill_press_01.glb |
+| [Small Oil Can 01](https://polyhaven.com/a/small_oil_can_01) | Raven van de Werken | small_oil_can_01.glb |
+| [Portable Generator](https://polyhaven.com/a/portable_generator) | James Ray Cock | portable_generator.glb |
+| [Metal Toolbox](https://polyhaven.com/a/metal_toolbox) | Mateusz Sadek | metal_toolbox.glb |
+| [Adjustable Wrench](https://polyhaven.com/a/adjustable_wrench) | Mateusz Sadek | adjustable_wrench.glb |
+| [Plastic Crate 02](https://polyhaven.com/a/plastic_crate_02) | Fabi_G | plastic_crate_02.glb |
+| [Industrial Wall Lamp](https://polyhaven.com/a/industrial_wall_lamp) | Kuutti Siitonen | industrial_wall_lamp.glb |
+| [Medical Box](https://polyhaven.com/a/medical_box) | Ulan Cabanilla | medical_box.glb |
+| [Metal Stool 01](https://polyhaven.com/a/metal_stool_01) | Ulan Cabanilla | metal_stool_01.glb |
+| [Binder Notebook](https://polyhaven.com/a/binder_notebook) | DaDrood | binder_notebook.glb |
 
 ## Оружие и персонажи
 

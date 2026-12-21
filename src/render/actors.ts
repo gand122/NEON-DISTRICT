@@ -30,6 +30,11 @@ const models = [
   'warden',
   'patrol',
   'warden',
+  'rook',
+  'lika',
+  'mori',
+  'nika',
+  'rook',
 ]
 const vertical = new T.Vector3(0, 1, 0)
 const plane = new T.PlaneGeometry(1.05, 0.72)
@@ -55,6 +60,7 @@ class Arm {
   constructor(
     bones: Record<string, T.Bone>,
     private sign: number,
+    private equipped: boolean,
   ) {
     const k = sign === 1 ? '_L' : '_R'
     this.shoulder = bones['upperarm01' + k]
@@ -65,6 +71,7 @@ class Arm {
       .add(bones['upperarm02' + k].position)
     this.fore = this.hand.position.clone().add(bones['lowerarm02' + k].position)
 
+    if (!equipped) return
     // Directions in weapon space, starting with the proximal phalanx.
     // The trigger finger stays extended, the other three curl around the grip.
     this.grip
@@ -108,7 +115,7 @@ class Arm {
       }
     }
   }
-  reach(mount: T.Group, offset: T.Vector3) {
+  reach(mount: T.Group, offset: T.Vector3, blend = 1) {
     const goal = mount.localToWorld(offset)
     const { shoulder, elbow, upper, fore, hand, sign } = this
     const to = shoulder.parent!.worldToLocal(goal).sub(shoulder.position)
@@ -123,6 +130,8 @@ class Arm {
       .multiplyScalar(Math.sqrt(Math.max(0, l * l - along * along)))
       .addScaledVector(unit, along)
     const wrist = unit.multiplyScalar(d).sub(bend).normalize()
+    const initialArm = blend < 1 ? shoulder.quaternion.clone() : null
+    const initialElbow = blend < 1 ? elbow.quaternion.clone() : null
     shoulder.quaternion.setFromUnitVectors(
       upper.clone().normalize(),
       bend.normalize(),
@@ -132,6 +141,11 @@ class Arm {
       fore.clone().normalize(),
       wrist.applyQuaternion(inverse),
     )
+    if (initialArm && initialElbow) {
+      shoulder.quaternion.slerp(initialArm, 1 - blend)
+      elbow.quaternion.slerp(initialElbow, 1 - blend)
+    }
+    if (!this.equipped) return
     // Cancel shoulder and elbow rotations so the grip stays fixed in recoil.
     hand.parent!.getWorldQuaternion(hand.quaternion).invert()
     hand.quaternion
@@ -153,26 +167,40 @@ class Performer {
   alert = 0
   load = 0
   hit = 0
+  private work = 0
+  private serve = 0
+  private order = 0
+  private nod = 0
+  private cold = 0
+  private brace = 0
+  private check = 0
+  private tool?: T.Group
+  private reader?: T.Group
   private observed?: Person
   constructor(scene: T.Scene, id: number) {
     this.root = clone(props[models[id]]) as T.Group
+    const guard = id >= 10 && id < 15
     this.root.traverse((n) => {
       if (n instanceof T.Bone) this.joint[n.name] = n
       if (n instanceof T.SkinnedMesh) {
         n.boundingSphere = new T.Sphere(new T.Vector3(0, 0.92, 0), 1.27)
         if (/eye|Channel|Signal|Bus|glasses|headset|high-poly/.test(n.name))
           this.details.push(n)
-        if (id >= 6 && id < 10 && !/Body|eye|hair|high-poly/.test(n.name)) {
+        if (id >= 6 && !guard && !/Body|eye|hair|high-poly/.test(n.name)) {
           n.material = n.material.clone()
           n.material.color.multiply(
-            new T.Color([0x84bace, 0xacebba, 0x9875ca, 0x6bb2c8][id - 6]),
+            new T.Color(
+              [
+                0x84bace, 0xacebba, 0x9875ca, 0x6bb2c8, 0xffcb76, 0x98caff,
+                0xc892ff, 0xff9390, 0x68d4d2,
+              ][id < 10 ? id - 6 : id - 11],
+            ),
           )
         }
       }
     })
-    this.arms =
-      id >= 10 ? [new Arm(this.joint, -1), new Arm(this.joint, 1)] : []
-    if (id >= 10) {
+    this.arms = [new Arm(this.joint, -1, guard), new Arm(this.joint, 1, guard)]
+    if (guard) {
       this.mount = group(this.root)
       const rifle = models[id] === 'warden'
       const gun = props[rifle ? 'rifle' : 'sidearm'].clone()
@@ -184,6 +212,27 @@ class Performer {
         this.details.push(optic)
       }
     }
+    if (id === 19) {
+      this.tool = group(this.joint.wrist_R, 0, 0.079, 0)
+      const wrench = props.adjustable_wrench.clone()
+      wrench.position
+        .copy(new T.Box3().setFromObject(wrench).getCenter(vec()))
+        .negate()
+      this.tool.rotation.set(1.48, 0.19, 0.3)
+      this.tool.add(wrench)
+    }
+    if (id === 10) {
+      this.reader = group(this.joint.wrist_L, 0, 0.058, 0)
+      const unit = new T.Mesh(
+        new T.BoxGeometry(0.091, 0.142, 0.028),
+        new T.MeshStandardMaterial({ color: 0x151b26 }),
+      )
+      const display = new T.Mesh(
+        new T.BoxGeometry(0.072, 0.093, 0.032),
+        new T.MeshBasicMaterial({ color: 0x52e9aa }),
+      )
+      this.reader.add(unit, display)
+    }
     this.shade.rotation.x = -PI / 2
     scene.add(this.root, this.shade)
   }
@@ -193,12 +242,29 @@ class Performer {
       enemy = a instanceof Guard ? a : null
     const distance = dist(a, g.p)
     r.visible = this.shade.visible =
-      !g.b.range && distance < 36 && (distance > 0.32 || !!(enemy && !enemy.hp))
+      !g.b.range &&
+      g.p.feet > -2.6 &&
+      distance < (a.id >= 15 ? 24 : 36) &&
+      (distance > 0.32 || !!(enemy && !enemy.hp))
     if (!r.visible) return
     for (const detail of this.details) detail.visible = distance < 14
     const smooth = (v: number, target: number, speed = 10) =>
       this.observed === a ? damp(v, target, speed, dt) : target
-    this.talk = smooth(this.talk, +(g.q.dialog?.npc === a.id), 8)
+    const action = a.activity
+    this.talk = smooth(
+      this.talk,
+      +(g.q.dialog?.npc === a.id || action === 'speak'),
+      8,
+    )
+    this.work = smooth(this.work, +(action === 'repair'), 6)
+    this.serve = smooth(this.serve, +(action === 'serve'))
+    this.order = smooth(this.order, +(action === 'buy'))
+    this.nod = smooth(this.nod, +(action === 'listen'))
+    this.cold = smooth(this.cold, +(action === 'shelter'))
+    this.brace = smooth(this.brace, +(action === 'flinch'))
+    this.check = smooth(this.check, +(action === 'check'))
+    if (this.tool) this.tool.visible = this.work > 0.35
+    if (this.reader) this.reader.visible = this.check > 0.38
     this.low = smooth(this.low, +a.duck, 10)
     this.stride = smooth(this.stride, +a.moving, 12)
     this.run = smooth(this.run, +(a.fear > 0 || !!enemy?.aware), 7)
@@ -206,7 +272,27 @@ class Performer {
     this.load = smooth(this.load, +!!enemy?.loading, 12)
     this.hit = smooth(this.hit, enemy?.flinch || 0, 25)
     this.observed = a
-    const fall = smoothstep(enemy?.fall || 0, 0, 1)
+    // A civilian takes a short impact, rests on the ground, then braces
+    // and pushes up before running. Locomotion never plays over this curve.
+    const recovery = a.recovery
+    const fall = enemy
+      ? smoothstep(enemy.fall, 0, 1)
+      : smoothstep(recovery, 0.18, 1.08) * (1 - smoothstep(recovery, 2.1, 2.65))
+    const rise =
+      smoothstep(recovery, 0, 0.36) * (1 - smoothstep(recovery, 0.72, 1.26))
+    const kneel = Math.min(
+      0.91,
+      this.work * 0.76 + this.brace * 0.37 + rise * 0.74,
+    )
+    const wave = sin(t * 3.2 + a.id)
+    const prep = this.serve * (0.5 + 0.5 * wave)
+    const service =
+      prep * 0.23 +
+      this.work * (0.48 + 0.07 * sin(8 * t)) +
+      this.order * 0.16 +
+      rise * 0.32 +
+      this.brace * 0.23
+
     const life = 1 - fall,
       low = this.low * life,
       hit = this.hit * life
@@ -225,13 +311,20 @@ class Performer {
     const idle = life * sin(2.35 * t + a.id),
       sway = life * sin(1.37 * t + a.id * 5)
     const speech = this.talk,
-      move = this.stride * (1 - fall),
+      move = recovery > 0 ? 0 : this.stride * (1 - fall),
       run = this.run
     const step = sin(a.walk) * move,
       bob = Math.abs(cos(a.walk)) * move
-    const pivot = 0.52 * low + 0.39 * buckle
+    const pivot = Math.min(
+      0.47,
+      0.46 * low + 0.39 * buckle + 0.395 * kneel * life,
+    )
     const y = floor(a.x, a.z)
-    const fallDirection = depth || lateral ? Math.atan2(lateral, depth) : PI
+    const fallDirection = enemy
+      ? depth || lateral
+        ? Math.atan2(lateral, depth)
+        : PI
+      : a.fallYaw - a.yaw
     const heading = a.yaw + PI + fallDirection
     const reach = 0.81 * sin((fall * PI) / 2)
     this.shade.position.set(
@@ -254,24 +347,35 @@ class Performer {
     // Keep the impulse direction, then roll off the shoulder to settle flat.
     r.rotation.set(0, a.yaw + PI, 0)
     if (fall) {
-      const flat = depth > 0 ? 0 : Math.sign(fallDirection) * PI
+      const angle = Math.atan2(sin(fallDirection), cos(fallDirection))
+      const flat = cos(angle) > 0 ? 0 : Math.sign(angle) * PI
       r.rotateY(fallDirection)
       r.rotateX(fall * 1.566)
-      r.rotateY(-lerp(fallDirection, flat, smoothstep(fall, 0.28, 1)))
+      r.rotateY(-lerp(angle, flat, smoothstep(fall, 0.28, 1)))
     }
     j.spine02.rotation.set(
       idle * 0.014 +
         0.26 * low +
+        service * life +
         0.13 * move * run +
         bend * 0.94 +
         fall * 0.026,
-      0.093 * step + 0.021 * sway + twist * 1.13,
+      0.093 * step +
+        0.021 * sway +
+        twist * 1.13 +
+        0.21 * prep -
+        0.09 * this.work * wave,
       speech * 0.033 * idle - lean * 0.92,
     )
     j.spine01.rotation.x = idle * 0.011 + speech * 0.018 * sin(t * 3)
     j.head.rotation.set(
       idle * 0.022 +
-        0.046 * speech * sin(t * 5) -
+        0.046 * speech * sin(t * 5) +
+        0.12 * this.nod * wave +
+        0.15 * this.work +
+        0.26 * prep +
+        0.18 * this.cold +
+        0.38 * this.check -
         0.14 * low +
         bend * (impulse?.head ? 0.88 : -0.5) +
         0.048 * fall,
@@ -288,12 +392,15 @@ class Performer {
       j['orbicularis03' + k].rotation.x = 0.32 * blink
       j['orbicularis04' + k].rotation.x = -0.11 * blink
       j['oculi01' + k].rotation.x = -0.037 * speech * (1 + sin(t * 3.1))
-      const knee =
+      const knee = Math.min(
+        2.12,
         (0.1 + 0.58 * Math.max(0, cos(a.walk) * s) * move) * (1 - low) +
-        2.25 * low +
-        buckle * (s * lateral > 0 ? 3.5 : 1.75) +
-        fall * (0.11 + 0.13 * s) +
-        1.35 * fall * life
+          1.97 * low +
+          kneel * (1.75 + s * 0.22) * life +
+          buckle * (s * lateral > 0 ? 3.5 : 1.75) +
+          fall * (0.11 + 0.13 * s) +
+          1.35 * fall * life,
+      )
       const thigh =
         -step * s * lerp(0.4, 0.64, run) * (1 - 0.67 * low) - knee * 0.48
       j['upperleg01' + k].rotation.set(thigh, 0, -s * 0.065 + fall * s * 0.18)
@@ -302,18 +409,55 @@ class Performer {
       if (enemy) continue
       const gesture =
         speech * (s === 1 ? 1.13 : 0.46) * (0.74 + 0.26 * sin(t * 4 + s))
+      const palm =
+        s === 1
+          ? this.order * (0.47 + 0.3 * wave)
+          : this.serve * (0.43 + 0.64 * prep)
+      const wrench = this.work * (s > 0 ? 0.47 : 0.89 + 0.15 * sin(t * 9))
+      const cover =
+        this.brace * (0.92 + 0.08 * s) + this.cold * (s === 1 ? 0.92 : 0.74)
+      const reach = (0.88 * palm + wrench + 0.62 * cover + 0.67 * rise) * life
       j['upperarm01' + k].rotation.set(
-        0.095 + step * s * 0.52 - gesture * 0.28 - 0.31 * low,
+        0.095 +
+          step * s * (0.52 + 0.27 * run) -
+          gesture * 0.28 -
+          reach -
+          0.09 * fall,
         0.03 * s,
-        -s * (0.55 - 0.09 * gesture - 0.024 * idle - 0.34 * fall),
+        -s *
+          (0.55 -
+            0.09 * gesture -
+            0.024 * idle -
+            0.21 * fall +
+            cover * 0.15 -
+            0.17 * rise),
         'ZXY',
       )
       j['lowerarm01' + k].rotation.set(
-        0.39 - gesture * 1.24 - 0.24 * move - 0.83 * low,
+        0.32 -
+          gesture * 1.04 -
+          move * (0.34 + 0.87 * run) -
+          (palm * 0.78 + wrench * 0.57 + 1.68 * cover + this.nod * 0.34) *
+            life -
+          0.3 * fall,
         0,
-        s * 0.035,
+        s * (0.035 + 0.48 * cover + 0.15 * reach),
       )
       j['wrist' + k].rotation.set(0.07 + gesture * 0.18, s * 0.04, 0)
+      // Pin the hands near the temples or the coat collar while bracing.
+      // Blend the solve out before the locomotion cycle takes over.
+      const protect = Math.max(this.brace, this.cold) * life * (1 - move)
+      if (protect > 0.01) {
+        this.arms[s === 1 ? 1 : 0].reach(
+          r,
+          vec().set(
+            s * (0.089 + 0.065 * this.brace),
+            1.28 + 0.19 * this.brace + 0.027 * s * wave,
+            0.236 + 0.067 * this.brace,
+          ),
+          protect,
+        )
+      }
       for (let i = 2; i <= 5; i++)
         for (let n = 1; n <= 3; n++)
           j['finger' + i + '_' + n + k].rotation.y = -s * (0.22 + idle * 0.03)
@@ -324,10 +468,11 @@ class Performer {
         reload = this.load * life
       const raise = enemy.flash * 1.12
       mount.position.set(
-        -0.079 + lean * 0.42 + twist * 0.23,
+        -0.079 + this.check * 0.13 + lean * 0.42 + twist * 0.23,
         1.235 +
           0.213 * ready -
           0.1 * reload -
+          0.22 * this.check -
           0.55 * low +
           0.016 * step -
           hit * 0.18 -
@@ -361,6 +506,10 @@ class Performer {
         (enemy.merc ? -0.04 : -0.05) - reload * 0.155,
         enemy.merc ? -0.106 + 0.24 * reload : 0.069,
       )
+      if (this.check > 0.001) {
+        const scan = r.localToWorld(vec().set(0.19, 1.31 + 0.048 * wave, 0.36))
+        palm.lerp(mount.worldToLocal(scan), this.check)
+      }
       if (release) {
         // The support arm breaks contact and sinks beside the torso.
         const rest = r.localToWorld(vec().set(0.39, 0.92, 0))

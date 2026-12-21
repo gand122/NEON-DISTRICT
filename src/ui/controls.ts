@@ -474,7 +474,7 @@ export function controls(engine: Engine, g: Game, test = false) {
         hidden = !hidden
         break
       case 'KeyE':
-        if (g.use()) dialogue()
+        if (g.use() && g.q.dialog) dialogue()
         break
       case 'KeyR':
         g.b.load()
@@ -526,6 +526,7 @@ export function controls(engine: Engine, g: Game, test = false) {
   return {
     paused: busy,
     navigation: view.navigation,
+    map: view.map,
     play,
     paint,
     dialogue,

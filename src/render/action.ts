@@ -1,3 +1,4 @@
+import { Fieldwork } from './fieldwork'
 import * as T from 'three'
 import { CastView, group } from './actors'
 import { Impacts } from './impacts'
@@ -56,6 +57,7 @@ function rangeTarget(parent: T.Group, x: number, z: number) {
 }
 export class ActionView {
   equipment = new Equipment()
+  fieldwork: Fieldwork
   cast: CastView
   targets
   range
@@ -74,6 +76,7 @@ export class ActionView {
   ) {
     this.impacts = new Impacts(scene)
     this.cast = new CastView(scene)
+    this.fieldwork = new Fieldwork(scene)
     this.range = group(scene)
     this.targets = targets.map((q) => rangeTarget(this.range, q.x, q.z))
     this.box = group(scene, spots.core.x, 0.878, spots.core.z)
@@ -226,6 +229,7 @@ export class ActionView {
     const { b, p, q } = this.game
     if (this.session !== b) this.reset()
     this.cast.update(this.game, time, dt)
+    this.fieldwork.update(this.game, dt)
     this.range.visible = b.range
     this.targets.forEach((f, i) => f.update(b.targetFlash[i]))
     this.box.visible = !q.s.core

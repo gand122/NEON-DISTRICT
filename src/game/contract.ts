@@ -4,7 +4,7 @@ import type { Battle } from './combat'
 
 export type Reply = [string, () => void]
 export type Dialogue = {
-  id: Id
+  id: Id | 'discovery'
   title: string
   text: string
   choices: Reply[]

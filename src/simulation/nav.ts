@@ -16,6 +16,9 @@ export class Nav {
   private prev = new Int32Array(N * N)
   private gen = 0
   constructor(public space: Space) {}
+  invalidate() {
+    this.free.fill(0)
+  }
   private open(n: number, crouch: boolean) {
     const p = point(n)
     if (Math.abs(p.x) > 57 || Math.abs(p.z) > 48) return false

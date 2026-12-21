@@ -1,3 +1,4 @@
+import { belowRoad } from '../simulation/levels'
 import type { Game } from './game'
 import { spots, type Id } from './places'
 import { dist, floor, type Point } from '../simulation/space'
@@ -22,6 +23,7 @@ function distanceToSegment(p: Point, a: Point, b: Point) {
 // The HUD and both maps consume the same polyline. Keep a corridor while
 // walking it, reconnect from the exact position and replan on deviations.
 export class Guidance {
+  private bores?: { path: Point[]; cost: number }[]
   private nodes: Point[] = []
   private key = ''
   private origin: Point = { x: 0, z: 0 }
@@ -58,6 +60,33 @@ export class Guidance {
         arrived: true,
       })
     }
+    // The covered part is a second deck beneath normal streets. The stairs
+    // rejoin the ordinary path graph. Evaluate both exits once per crossing.
+    if (belowRoad(p.x, p.z, p.feet)) {
+      if (!same || !this.bores) {
+        this.bores = [-1, 1]
+          .map((side) => {
+            const exit = { x: side * 19.5, z: 16 }
+            const path = [exit, ...g.route(id, exit)]
+            return {
+              path,
+              cost: path.slice(1).reduce((s, q, i) => s + dist(path[i], q), 0),
+            }
+          })
+          .filter((v) => v.path.length > 1)
+      }
+      const paths = this.bores
+        .map((v) => ({
+          path: [start, ...v.path],
+          metres: dist(start, v.path[0]) + v.cost,
+        }))
+        .sort((a, b) => a.metres - b.metres)
+      if (!paths.length) return
+      const { path, metres } = paths[0],
+        next = path[1]
+      return (this.recent = { id, path, metres, next, arrived: false })
+    }
+    this.bores = undefined
     const nav = b.nav
     const clear = (a: Point, q: Point) => nav.walkable(a, q, safe)
     const smooth = (points: Point[]) => {

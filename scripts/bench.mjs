@@ -15,9 +15,26 @@ try {
   })
   await page.goto(pathToFileURL('NEON-DISTRICT.html').href + '?test')
   await page.waitForFunction(() => window.engine, undefined, { timeout: 90000 })
-  for (const q of [0, 1, 2]) {
+  const samples = process.env.CITY
+    ? [
+        ['market', -22.71, 13.85, 1.04, -0.125],
+        ['apartment', -47.16, 7.96, 0.97, 0.04],
+        ['tunnel', -10.63, 16, -Math.PI / 2, -0.052, -4],
+        ['garage', 46.97, 22.94, -1.318, -0.004],
+      ].map(([name, ...coords]) => ({ name, coords, q: 2 }))
+    : [0, 1, 2].map((q) => ({ q }))
+  for (const sample of samples) {
     console.log(
-      await page.evaluate(async (q) => {
+      await page.evaluate(async ({ name, coords, q }) => {
+        if (coords) {
+          if (name === 'garage') {
+            game.p.place(44, 20.13, -Math.PI / 2)
+            game.use()
+            engine.action.fieldwork.update(game, 1)
+          }
+          game.p.place(...coords)
+          game.tick(0.8)
+        }
         const el = document.querySelector('#quality')
         el.selectedIndex = q
         el.dispatchEvent(new Event('change'))
@@ -32,6 +49,7 @@ try {
         for (let i = 0; i < 6; i++) frame()
         const delta = performance.now() - t
         return {
+          name,
           quality: q,
           draws: engine.renderer.info.render.calls,
           triangles: engine.renderer.info.render.triangles,
@@ -39,7 +57,7 @@ try {
           hz: (6000 / delta).toFixed(2),
           error: gl.getError(),
         }
-      }, q),
+      }, sample),
     )
   }
 } finally {

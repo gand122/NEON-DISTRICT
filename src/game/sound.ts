@@ -66,7 +66,7 @@ export class Soundscape {
       0.08,
     )
     this.rain!.gain.setTargetAtTime(
-      !raining ? 0 : inside(this.p.x, this.p.z) ? 0.007 : 0.056,
+      !raining ? 0 : inside(this.p.x, this.p.z, this.p.feet) ? 0.007 : 0.056,
       this.ctx.currentTime,
       0.19,
     )
@@ -158,7 +158,7 @@ export class Soundscape {
       case 'pistol':
       case 'rifle': {
         const { mix } = gun,
-          room = inside(this.p.x, this.p.z)
+          room = inside(this.p.x, this.p.z, this.p.feet)
         const key = sound + (this.variant[index]++ % 2)
         const rate = mix.pitch * variation
         if (!play(key, mix.level, rate, 0, at ? 3700 + v * 4200 : 0)) {

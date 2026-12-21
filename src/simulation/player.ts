@@ -1,4 +1,4 @@
-import { Space, clamp, floor } from './space'
+import { Space, clamp, level as surface } from './space'
 export class Player extends Space {
   x = -0.18
   z = 40.4
@@ -18,7 +18,7 @@ export class Player extends Space {
     this.yaw -= dx * 0.0017 * s
     this.pitch = clamp(this.pitch - dy * 0.0017 * s, -1.48, 1.48)
   }
-  place(x: number, z: number, yaw = 0, pitch = 0) {
+  place(x: number, z: number, yaw = 0, pitch = 0, feet = 0) {
     this.x = x
     this.z = z
     this.yaw = yaw
@@ -28,7 +28,7 @@ export class Player extends Space {
     this.jump = false
     this.onGround = true
     this.keys.clear()
-    this.feet = floor(x, z)
+    this.feet = surface(x, z, feet)
     this.crouch = !this.clear(x, z, 1.76, this.feet, 0.28)
     this.y = this.feet + (this.crouch ? 1 : 1.6)
   }
@@ -61,8 +61,11 @@ export class Player extends Space {
     this.x += (r * c - f * s) * v
     this.z += (-f * c - r * s) * v
     this.slide(this, this.feet, h)
-    const base = floor(this.x, this.z)
-    if (base > this.feet + 0.236) {
+    const base = surface(this.x, this.z, this.feet)
+    if (
+      base > this.feet + 0.236 ||
+      (this.onGround && surface(ox, oz, this.feet) - base > 0.4)
+    ) {
       this.x = ox
       this.z = oz
     }
@@ -76,7 +79,9 @@ export class Player extends Space {
     this.jump = false
     this.vy -= 15.5 * dt
     let next = this.feet + this.vy * dt
-    let level = floor(this.x, this.z)
+    let level = surface(this.x, this.z, this.feet)
+    if (this.onGround && this.vy < 0 && Math.abs(level - this.feet) <= 0.21)
+      next = level
     for (const b of this.local(this.x, this.z)) {
       const dx = this.x - b.x,
         dz = this.z - b.z

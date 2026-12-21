@@ -1,3 +1,4 @@
+import { stations, frighten, routine, type Activity } from './residents'
 import { Player } from '../simulation/player'
 import { Nav } from '../simulation/nav'
 import {
@@ -60,6 +61,16 @@ export class Person {
   route: Point[] = []
   cursor = 1
   fear = 0
+  recovery = 0
+  fallYaw = 0
+  returning = false
+  alarm = 0
+  fled = false
+  threat: Point = { x: 0, z: 0 }
+  activity: Activity = 'idle'
+  get prone() {
+    return this.recovery > 0.38 && this.recovery < 2.32
+  }
   constructor(
     public id: number,
     public patrol: Point[],
@@ -154,9 +165,9 @@ export function civilians() {
       [1, 16],
     ],
     [
-      [-31, 22],
+      [-38, 18.92],
       [-47, 22],
-      [-44, 5],
+      [-40, 6],
     ],
     [
       [29, 6],
@@ -165,6 +176,8 @@ export function civilians() {
     ],
   ])
     people.push(new Person(people.length, pathOf(row)))
+  // Keep the existing guard and resident IDs stable across saved games.
+  stations.forEach(([x, z], i) => people.push(new Person(i + 15, [{ x, z }])))
   return people
 }
 const offset = (p: V3, v: V3, t: number): V3 => ({
@@ -360,11 +373,14 @@ export class Battle {
   private noise(pt: Point, byPlayer: boolean) {
     if (this.range) return
     for (const a of this.people)
-      if (dist(a, pt) < 19) {
-        a.fear = 6
-        a.timer = 0
-      }
-    if (byPlayer && !this.standDown)
+      if (
+        dist(a, pt) < 19 &&
+        this.p.feet > -1 &&
+        (dist(a, pt) < 7 ||
+          this.p.visible(a.eye, { ...pt, y: floor(pt.x, pt.z) + 1.4 }))
+      )
+        frighten(this, a, pt)
+    if (byPlayer && !this.standDown && this.p.feet > -1)
       for (const g of this.guards) {
         if (g.hp > 0 && dist(g, pt) < 29) this.alarm(g, true)
       }
@@ -402,7 +418,7 @@ export class Battle {
     let actor: Guard | undefined,
       head = false,
       target = -1,
-      civil = false
+      civil: Person | undefined
     if (this.range && !obstruction) {
       // The scoring face is a disk. A spherical proxy produced floating impacts.
       targets.forEach((q, i) => {
@@ -421,14 +437,14 @@ export class Battle {
       })
     } else if (!obstruction) {
       for (const g of [...this.guards, ...this.people]) {
-        if (g instanceof Guard && g.hp <= 0) continue
+        if (g.prone || (g instanceof Guard && g.hp <= 0)) continue
         if (dist(p, g) > (hit?.distance ?? 94) + 1) continue
         const h = actorHit(o, v, g.eye, g.duck)
         if (h.h && (!hit || h.h.distance < hit.distance)) {
           hit = h.h
           head = h.head
           actor = g instanceof Guard ? g : undefined
-          civil = !actor
+          civil = actor ? undefined : g
         }
       }
     }
@@ -475,8 +491,7 @@ export class Battle {
       this.confirm = feedbackTime
       this.emit({ sound: 'mark', result: this.result, weapon: slot })
     }
-    if (civil)
-      this.people.filter((q) => dist(p, q) < 20).forEach((q) => (q.fear = 6))
+    if (civil) frighten(this, civil, p, true)
     this.flash = gun.handling.flash
     this.recoil.fire(gun, this.ads, this.heat)
     this.heat = Math.min(9, this.heat + gun.accuracy.heat)
@@ -511,28 +526,7 @@ export class Battle {
     }
     this.walk(a, dt, 1.12)
   }
-  private civilian(a: Person, dt: number) {
-    a.timer -= dt
-    a.duck = a.fear > 0
-    if (a.duck) {
-      a.fear = Math.max(0, a.fear - dt)
-      if (a.fear === 0) {
-        a.route = []
-        a.timer = 0
-      }
-      if (a.id >= cast.length && a.timer <= 0) {
-        const far = [...a.patrol].sort(
-          (a, b) => dist(b, this.p) - dist(a, this.p),
-        )[0]
-        a.route = this.nav.path(a, far)
-        a.timer = 5
-      }
-      this.walk(a, dt, 3.2)
-    } else if (a.id < cast.length) {
-      if (dist(a, this.p) < 6)
-        a.yaw += turn(facing(a, this.p) - a.yaw) * Math.min(1, dt * 6)
-    } else this.patrol(a, dt)
-  }
+  private moveResident = this.walk.bind(this)
   private enemyShot(g: Guard) {
     const { p } = this,
       o = g.eye
@@ -611,6 +605,7 @@ export class Battle {
     g.plan = 1.3 + Math.random() * 0.55
   }
   private guard(g: Guard, dt: number) {
+    g.activity = 'idle'
     g.flinch = Math.max(0, g.flinch - dt)
     if (!g.hp) {
       g.fall = Math.min(1, g.fall + dt * 2)
@@ -664,6 +659,27 @@ export class Battle {
       )
       g.seen = !!canSee && (g.noticed >= 1 || g.aware > 0)
       if (g.seen) this.alarm(g)
+    }
+    if (
+      !g.aware &&
+      g.id === 10 &&
+      this.pass &&
+      d < 8 &&
+      p.z > -8.2 &&
+      p.visible(g.eye, p)
+    ) {
+      const post = { x: 35.86, z: -9.24 }
+      if (dist(g, post) > 0.48) {
+        if (!g.route.length || dist(g.route[g.route.length - 1], post) > 0.5)
+          g.route = this.nav.path(g, post)
+        this.walk(g, dt, 1.52)
+      } else {
+        g.route = []
+        g.moving = false
+        g.activity = 'check'
+        g.yaw += turn(facing(g, p) - g.yaw) * Math.min(1, dt * 7)
+      }
+      return
     }
     if (!g.aware) {
       g.duck = false
@@ -751,11 +767,17 @@ export class Battle {
       return
     }
     for (const a of this.people)
-      if (dist(a, p) < 35 || a.fear) this.civilian(a, dt)
+      if (dist(a, p) < 35 || a.fear || a.returning)
+        routine(this, a, dt, this.moveResident)
     for (const g of this.guards)
       if (dist(g, p) < 43 || g.aware || g.mode === 'down') this.guard(g, dt)
     for (const a of [...this.people, ...this.guards]) {
-      if (a instanceof Guard && !a.hp) continue
+      if (
+        a.prone ||
+        (a instanceof Guard && !a.hp) ||
+        Math.abs(floor(a.x, a.z) - p.feet) > 1.65
+      )
+        continue
       const d = dist(p, a)
       if (d < 0.48 && d > 0.001) {
         const t = 0.48 / d - 1,
@@ -763,7 +785,7 @@ export class Battle {
         p.x += (p.x - a.x) * t
         p.z += (p.z - a.z) * t
         p.slide(p, p.feet, p.crouch ? 1.18 : 1.76)
-        if (floor(p.x, p.z) > p.feet + 0.236) Object.assign(p, old)
+        if (Math.abs(floor(p.x, p.z) - p.feet) > 0.236) Object.assign(p, old)
       }
     }
   }

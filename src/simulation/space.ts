@@ -1,3 +1,4 @@
+import { deck, inHome, inShop, belowRoad, galleryFloor } from './levels'
 export type Point = { x: number; z: number }
 export type V3 = Point & { y: number }
 export type Substance = 'stone' | 'steel' | 'wood' | 'glass' | 'body'
@@ -26,21 +27,32 @@ export function direction(yaw: number, pitch: number): V3 {
 }
 export function floor(x: number, z: number) {
   if (Math.abs(x) < 4.34) return 0
+  const raised = deck(x, z)
+  if (raised !== undefined) return raised
   if (Math.abs(x + 40) < (z < 27 ? 1.34 : 8) && z >= 25.5 && z <= 39)
     return 0.146 + 0.16 * Math.min(3, 1 + Math.floor((z - 25.5) * 2))
   if (Math.abs(x + 42) < (z > 1 ? 1.34 : 7) && z <= 2.5 && z >= -9)
     return 0.146 + 0.16 * Math.min(3, 1 + Math.floor((2.5 - z) * 2))
   return 0.146
 }
-export function inside(x: number, z: number) {
+export function level(x: number, z: number, feet: number) {
+  return belowRoad(x, z, feet) ? galleryFloor : floor(x, z)
+}
+export function inside(x: number, z: number, feet = 0) {
   return (
     (Math.abs(x + 40) < 8 && z > 27 && z < 39) ||
     (Math.abs(x + 42) < 7 && z < 1 && z > -9) ||
     (x > 38 && x < 51 && z < -35 && z > -45) ||
+    inHome(x, z) ||
+    inShop(x, z) ||
+    belowRoad(x, z, feet) ||
     x > 65
   )
 }
-export function district({ x, z }: Point) {
+export function district({ x, z, feet = 0 }: Point & { feet?: number }) {
+  if (inHome(x, z)) return 'Квартира 08'
+  if (inShop(x, z)) return 'Мастерская «Ротор»'
+  if (feet < -0.3) return 'Коллектор Т-4'
   if (x > 65) return 'Стрелковый зал'
   if (inside(x, z) && x < 0) return z > 20 ? 'Бар «Отлив»' : 'Клиника «Шов»'
   if (x < -16) return z > 2 ? 'Ночной рынок' : 'Дворы Хигаси'
@@ -54,6 +66,7 @@ const tile = (x: number) => Math.floor(x / 5)
 const key = (x: number, z: number) => x * 1024 + z
 export class Space {
   blocks: Block[] = []
+  shutter?: Block
   grid = new Map<number, Block[]>()
   block(
     x: number,
@@ -191,9 +204,9 @@ export class Space {
       }
     }
     if (v.y < 0) {
-      let t = -o.y / v.y
+      let t = (level(o.x, o.z, o.y) - o.y) / v.y
       for (let k = 0; k < 3; k++)
-        t = (floor(o.x + t * v.x, o.z + t * v.z) - o.y) / v.y
+        t = (level(o.x + t * v.x, o.z + t * v.z, o.y) - o.y) / v.y
       if (t > 0 && t < limit)
         return {
           distance: t,

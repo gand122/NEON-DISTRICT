@@ -1,3 +1,4 @@
+import { discoveries } from '../game/exploration'
 import { feedbackTime } from '../game/weapons'
 import { spots } from '../game/places'
 import { Vector3 } from 'three'
@@ -10,7 +11,7 @@ import {
   clamp,
   district,
   facing,
-  floor,
+  level,
   turn,
   restricted,
 } from '../simulation/space'
@@ -46,7 +47,9 @@ export function hudView(e: Engine, g: Game) {
     const { next: q, metres, arrived } = nav
     const angle = turn(facing(p, q) - g.b.yaw),
       behind = Math.abs(angle) > Math.PI / 2
-    v.set(q.x, floor(q.x, q.z) + (arrived ? 1.52 : 0.82), q.z).project(e.camera)
+    v.set(q.x, level(q.x, q.z, p.feet) + (arrived ? 1.52 : 0.82), q.z).project(
+      e.camera,
+    )
     const x = behind ? (angle > 0 ? -1 : 1) : v.x
     const edge = behind || Math.abs(x) > 0.89
     let y = edge ? 53 : clamp(50 - 50 * v.y, 30, 77)
@@ -105,8 +108,13 @@ export function hudView(e: Engine, g: Game) {
       (b.reload ? 1 - b.reload / b.gun.reload : b.ammo[b.slot] / b.gun.mag) *
         100 +
       '%'
-    focus.hidden = !n
-    if (n) text(focus.querySelector('b')!, spots[n].name)
+    const item = g.inspect
+    focus.hidden = !n && !item
+    if (item || n)
+      text(
+        focus.querySelector('b')!,
+        item ? discoveries[item].name : spots[n!].name,
+      )
     const pop = Math.max(0, 1 - b.shotAge / 0.114)
     aim.style.setProperty(
       '--size',
