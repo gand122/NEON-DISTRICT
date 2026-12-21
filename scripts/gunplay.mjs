@@ -82,6 +82,7 @@ try {
         } else e.action.update(dt, e.time)
         const { motion } = e.action.equipment
         return {
+          hp: game.p.hp,
           ads: b.ads,
           walk: motion.walk,
           run: motion.run,
@@ -426,10 +427,15 @@ try {
       contact.ammo === 30 - contact.shots,
   )
   await key('r')
+  await page.keyboard.down('s')
+  await page.keyboard.down('d')
   await step(0.6, true)
   await page.screenshot({ path: dir + '/factory-reload.jpg' })
   const ready = await step(1.63, true)
-  assert.ok(ready.ammo === 30 && ready.ads > 0.98)
+  await page.keyboard.up('s')
+  await page.keyboard.up('d')
+  console.log('After retreat while reloading', ready)
+  assert.ok(ready.hp > 0 && ready.ammo === 30 && ready.ads > 0.98)
   await hip()
   assert.deepEqual(errors, [])
   console.log(
