@@ -25,6 +25,7 @@ varying vec2 vUv;
 uniform sampler2D diffuseMap,nMap,ormMap,lights,shade,mirror,shadowTex,noiseTex,panorama;
 uniform mat4 shadowMatrix;
 uniform vec4 crop;
+uniform vec4 flash;
 uniform vec2 resolution;
 uniform float time,fog,emission,roughness,metal,texScale,strength,reflectOn,rainOn,shadows,shadowStep;
 float sat(float v){return clamp(v,0.,1.);}
@@ -57,9 +58,9 @@ vec3 fresnel(vec3 f,float v){return f+(1.-f)*pow(1.-v,5.);}
 vec3 local(vec3 n,vec3 v,vec3 albedo,float r,float m,vec3 f0){
  float nv=max(.05,dot(n,v)),alpha=r*r,a2=alpha*alpha,k=(r+1.)*(r+1.)*.125;
  vec3 light=vec3(0.);
- ivec2 cell=ivec2(clamp(floor(P.xz*.5)+vec2(8.,24.),vec2(0.),vec2(15.,47.)));
+ ivec2 cell=ivec2(clamp(floor(P.xz*.5)+vec2(48.,32.),vec2(0.),vec2(95.,63.)));
  for(int i=0;i<8;i++){
-   ivec2 id=ivec2(cell.x*16+i*2,cell.y);
+   ivec2 id=ivec2(cell.x*16+i*2,cell.y+(P.y<-.3?64:0));
    vec4 lamp=texelFetch(lights,id,0);
    vec3 L=lamp.xyz-P;
    float d2=dot(L,L),nl=dot(n,L);
@@ -145,13 +146,14 @@ void main(){
  float wave=(length(ring)-t*.32);
  vec2 slope=ring/(length(ring)+.0001);
  float ripple=sin(wave*116.)*exp(-abs(wave)*25.)*(1.-t);
- n.xz+=(rip*.025+slope*ripple*.162*(.4+pool))*rainOn;
- ao*=mix(1.,texture2D(shade,P.xz/vec2(32.,96.)+.5).r,shadows);
+ n.xz+=(rip*.025+slope*ripple*.162*(.4+pool))*rainOn*step(-.4,P.y);
+ if(P.y>-.4) ao*=mix(1.,texture2D(shade,P.xz/vec2(192.,128.)+.5).r,shadows);
  #endif
  float hemi=sat(n.y*.48+.52);
  float sun=max(0.,dot(n,normalize(vec3(-.25,1.,-.37))));
  vec3 sky=mix(vec3(.029,.044,.065),vec3(.19,.30,.425),hemi);
  sky+=vec3(.19,.27,.39)*sun*visibility();
+ if(P.y<-.48) sky*=.28;
  vec3 f0=mix(vec3(.04),c,m);
  vec3 R=reflect(-V,n);
  vec3 env=vec3(.043,.082,.14)*(.2+1.4*sat(R.y+.28));
@@ -172,6 +174,7 @@ void main(){
  #endif
  vec3 rgb=c*sky*(1.-m*.72)+env*F*(1.-.75*r);
  rgb+=local(n,V,c,r,m,f0);
+ if(flash.w>0.){vec3 L=flash.xyz-P;rgb+=flash.w*vec3(1.,.51,.17)*sat(dot(normalize(L),n))*c/(dot(L,L)+.42);}
  #ifdef WORLD
  #ifndef WET
  float dirt=texture2D(noiseTex,tc*.38).r*.52+texture2D(noiseTex,tc*vec2(.65,.12)).r*.48;

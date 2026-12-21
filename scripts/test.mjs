@@ -17,6 +17,7 @@ try {
     offline,
     viewport: { width: 800, height: 450 },
   })
+  page.setDefaultTimeout(90000)
   const errors = [],
     network = []
   fs.mkdirSync('.qa', { recursive: true })
@@ -59,7 +60,13 @@ try {
     'Mouse capture',
     await page.evaluate(() => !!document.pointerLockElement),
   )
+  await page.mouse.click(400, 224)
+  await page.waitForFunction(
+    () => document.querySelector('#ammo b').textContent === '14',
+  )
   await page.evaluate(() => document.exitPointerLock())
+  await page.waitForSelector('#pause[open]')
+  await page.click('#resume')
   await page.keyboard.down('w')
   await page.waitForTimeout(1700)
   await page.keyboard.up('w')
@@ -70,6 +77,58 @@ try {
   )
   await page.goto(url + '?test', { timeout: 90000 })
   await page.waitForFunction(() => window.engine, undefined, { timeout: 90000 })
+  // Use the real UI and browser storage with a manual simulation clock.
+  await page.evaluate(() => {
+    ui.play(true)
+    game.p.place(-42.45, 32.15, 1.79, -0.063)
+    game.tick(0.5)
+    ui.paint()
+  })
+  await page.keyboard.press('e')
+  assert.ok(await page.locator('#dialogue').isVisible())
+  assert.equal(await page.locator('#speaker').textContent(), 'Лика Рэй')
+  await page.keyboard.press('2')
+  await page.click('#answers button')
+  await page.evaluate(() => game.tick(0.05))
+  assert.ok(
+    await page.evaluate(
+      () =>
+        game.q.s.hired && game.saved.length && ui.audio.ctx.state === 'running',
+    ),
+  )
+  await page.keyboard.press('j')
+  assert.ok(await page.locator('#book').isVisible())
+  await page.click('#leads button:first-child')
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('#pause[open]')
+  await page.click('#practice')
+  await page.keyboard.press('f')
+  await page.evaluate(() => {
+    game.tick(0.4)
+    ui.paint()
+  })
+  assert.ok(await page.evaluate(() => game.b.range && game.b.hits === 1))
+  await page.keyboard.press('2')
+  await page.keyboard.down('f')
+  await page.evaluate(() => game.tick(0.65))
+  await page.keyboard.up('f')
+  assert.ok(await page.evaluate(() => game.b.ammo[1] < 29))
+  await page.keyboard.press('r')
+  await page.evaluate(() => game.tick(2.1))
+  assert.ok(await page.evaluate(() => game.b.ammo[1] === 30))
+  await page.keyboard.press('Escape')
+  await page.click('#practice')
+  assert.ok(await page.evaluate(() => game.q.s.hired && !game.b.range))
+  await page.reload({ timeout: 90000 })
+  await page.waitForFunction(() => window.engine)
+  assert.ok(
+    await page.evaluate(
+      () => game.load() && game.q.s.hired && Math.abs(game.p.x + 42.45) < 0.01,
+    ),
+  )
+  console.log(
+    'Interaction, journal, audio, range, reload, browser save and restore passed',
+  )
   const states = await page.evaluate(() => {
     const { world, settings, camera } = engine
     const player = world.player
@@ -104,7 +163,7 @@ try {
   assert.ok(states.car[1] > 31.7 && states.car[1] < 32.1)
   assert.ok(states.wall[0] > 4.3 && states.wall[0] < 7.5)
   assert.ok(
-    states.alleys.every(([x]) => Math.abs(x) > 11 && Math.abs(x) < 13.9),
+    states.alleys.every(([x]) => Math.abs(x) > 15.9 && Math.abs(x) < 17.1),
   )
   assert.ok(states.lamp[0] < -3.8 && states.lamp[0] > -4.4)
   for (const i of [1, 2]) {

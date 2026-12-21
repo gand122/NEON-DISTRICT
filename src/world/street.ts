@@ -14,6 +14,7 @@ import {
 import { buildings, billboard } from './blocks'
 import { sign, art } from './art'
 import { pick, rand } from '../render/assets'
+import { extension } from './extension'
 import { crossing } from './details'
 import { vehicle } from './vehicles'
 
@@ -156,7 +157,7 @@ function lamp(w: World, s: number, z: number, warm: boolean) {
 }
 function rail(w: World, s: number, z: number) {
   const x = s * 4.52
-  w.block(x, z, 0.132, 3.29, 0, 0.42)
+  w.block(x, z, 0.132, 3.29, 0, 0.42, 1.04, 'steel')
   for (let i = 0; i < 3; i++) {
     const p = z + i * 1.56 - 1.56
     w.tube(x, 0.57, p, 0.048, 0.87, steel)
@@ -205,8 +206,11 @@ function background(w: World) {
 
   for (let i = 0; i < 65; i++) {
     const s = i % 2 ? 1 : -1,
-      z = i < 39 ? rand() * 145 - 73 : s * (52 + rand() * 55)
-    const x = i < 39 ? s * (17 + rand() * 38) : rand() * 90 - 45
+      z = i < 39 ? rand() * 145 - 73 : s * (64 + rand() * 55)
+    const x =
+      i < 39
+        ? s * ((s > 0 && z > -41 && z < 21 ? 100 : 72) + rand() * 38)
+        : rand() * 90 - 45
     const wdt = 8 + rand() * 12,
       d = 9 + rand() * 9,
       h = 22 + rand() * 86
@@ -266,7 +270,7 @@ function background(w: World) {
         1.16,
         PI * (n % 2),
       )
-      w.block(n * 1.903, s * 42.92, 1.86, 0.53)
+      w.block(n * 1.903, s * 42.92, 1.86, 0.53, 0, 0.8, 1.33)
       w.glow(n * 1.903, 1.34, s * 42.92, 0.17, 0.13, 0.16, amber, 5)
     }
   }
@@ -355,18 +359,18 @@ export function street() {
           rand() * 3,
           rand() < 0.5 ? 1 : 0,
         )
-        w.block(x, z, 0.59, 0.59)
+        w.block(x, z, 0.59, 0.59, 0, 0.75, 1, 'steel')
         for (let i = 0; i < 3; i++) {
           const dz = z + 0.62 + rand() * 0.47,
             dx = x + s * (rand() - 0.5) * 0.8
           w.prop('trashbag', dx, 0.145, dz, 0.74 + rand() * 0.38, rand() * 6.28)
-          w.block(dx, dz, 0.42, 0.42)
+          w.block(dx, dz, 0.42, 0.42, 0, 0.8, 0.58)
         }
       })
     }
     for (const z of s < 0 ? [13.4, -11.2] : [24.5, -21.6]) {
       const x = s * 5.15
-      w.block(x, z, 0.62, 1.73)
+      w.block(x, z, 0.62, 1.73, 0, 0.75, 1.1, 'wood')
       for (let j = 0; j < 5; j++)
         w.box(
           x + (j - 2) * 0.103,
@@ -442,6 +446,7 @@ export function street() {
   crossing(w, 1, -17.74)
   bridge(w, 9.32, 6.87, true)
   bridge(w, -22.3, 8.13, false)
+  extension(w)
   w.finish()
   return w
 }
