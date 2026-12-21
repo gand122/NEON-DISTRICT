@@ -200,6 +200,14 @@ try {
     const up = view.root.up.clone().applyQuaternion(view.root.quaternion)
     if (up.x < 0.99 || !view.joint.head.quaternion.equals(head))
       throw Error('Unstable fall pose')
+    const weapon = view.mount.getWorldPosition(view.root.position.clone())
+    const ground = view.shade.position.y - 0.012
+    if (
+      view.shade.position.x - a.x < 0.65 ||
+      weapon.y - ground > 0.19 ||
+      weapon.y < ground
+    )
+      throw Error('Shadow or weapon missed the ground after the lateral hit')
   })
   assert.deepEqual(errors, [])
   console.log('Offline skinning, blends, hit, fall and weapon parts OK')

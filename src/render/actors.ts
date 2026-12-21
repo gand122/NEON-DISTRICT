@@ -231,23 +231,40 @@ class Performer {
       bob = Math.abs(cos(a.walk)) * move
     const pivot = 0.52 * low + 0.39 * buckle
     const y = floor(a.x, a.z)
-    this.shade.position.set(a.x, y + 0.012, a.z)
-    this.shade.scale.set(1 + 0.36 * fall, 1 + fall * 2, 1)
+    const fallDirection = depth || lateral ? Math.atan2(lateral, depth) : PI
+    const heading = a.yaw + PI + fallDirection
+    const reach = 0.81 * sin((fall * PI) / 2)
+    this.shade.position.set(
+      a.x + sin(heading) * reach,
+      y + 0.012,
+      a.z + cos(heading) * reach,
+    )
+    this.shade.rotation.set(
+      -PI / 2,
+      Math.atan2(sin(heading), cos(heading)) * smoothstep(fall, 0, 0.32),
+      0,
+      'YXZ',
+    )
+    this.shade.scale.set(1 + 0.34 * fall, 1 + reach * 3.75, 1)
     r.position.set(
       a.x,
-      y + 0.15 * fall - pivot - 0.017 * bob - 0.012 * move,
+      y + 0.113 * fall - pivot - 0.017 * bob - 0.012 * move,
       a.z,
     )
-    // Tilt around the ground contact towards the incoming impulse.
-    const fallDirection = depth || lateral ? Math.atan2(lateral, depth) : PI
+    // Keep the impulse direction, then roll off the shoulder to settle flat.
     r.rotation.set(0, a.yaw + PI, 0)
     if (fall) {
+      const flat = depth > 0 ? 0 : Math.sign(fallDirection) * PI
       r.rotateY(fallDirection)
       r.rotateX(fall * 1.566)
-      r.rotateY(-fallDirection)
+      r.rotateY(-lerp(fallDirection, flat, smoothstep(fall, 0.28, 1)))
     }
     j.spine02.rotation.set(
-      idle * 0.014 + 0.26 * low + 0.13 * move * run + bend * 0.94 + fall * 0.15,
+      idle * 0.014 +
+        0.26 * low +
+        0.13 * move * run +
+        bend * 0.94 +
+        fall * 0.026,
       0.093 * step + 0.021 * sway + twist * 1.13,
       speech * 0.033 * idle - lean * 0.92,
     )
@@ -257,7 +274,7 @@ class Performer {
         0.046 * speech * sin(t * 5) -
         0.14 * low +
         bend * (impulse?.head ? 0.88 : -0.5) +
-        0.27 * fall,
+        0.048 * fall,
       0.053 * sway - 0.072 * step + 0.26 * fall + twist * 0.63,
       0.033 * idle + speech * 0.048 - lean * (impulse?.head ? 1.1 : 0.39),
     )
@@ -275,7 +292,8 @@ class Performer {
         (0.1 + 0.58 * Math.max(0, cos(a.walk) * s) * move) * (1 - low) +
         2.25 * low +
         buckle * (s * lateral > 0 ? 3.5 : 1.75) +
-        fall * (0.11 + 0.13 * s)
+        fall * (0.11 + 0.13 * s) +
+        1.35 * fall * life
       const thigh =
         -step * s * lerp(0.4, 0.64, run) * (1 - 0.67 * low) - knee * 0.48
       j['upperleg01' + k].rotation.set(thigh, 0, -s * 0.065 + fall * s * 0.18)
@@ -327,17 +345,28 @@ class Performer {
         0.36 * reload - lean * 0.56,
         'YXZ',
       )
-      mount.position.x -= fall * 0.26
-      mount.rotation.z += fall * 0.84
+      const release = smoothstep(fall, 0.13, 0.96)
+      if (release) {
+        mount.position.lerp(vec().set(-0.49, 1.04, -0.015), release)
+        mount.rotation.set(
+          lerp(mount.rotation.x, 0, release),
+          lerp(mount.rotation.y, PI + 0.44, release),
+          lerp(mount.rotation.z, 1.54, release),
+          'YXZ',
+        )
+      }
       this.arms[0].reach(mount, vec().set(0.007, -0.029, 0.087))
-      this.arms[1].reach(
-        mount,
-        vec().set(
-          enemy.merc ? -0.011 : -0.02,
-          (enemy.merc ? -0.04 : -0.05) - reload * 0.155,
-          enemy.merc ? -0.106 + 0.24 * reload : 0.069,
-        ),
+      const palm = vec().set(
+        enemy.merc ? -0.011 : -0.02,
+        (enemy.merc ? -0.04 : -0.05) - reload * 0.155,
+        enemy.merc ? -0.106 + 0.24 * reload : 0.069,
       )
+      if (release) {
+        // The support arm breaks contact and sinks beside the torso.
+        const rest = r.localToWorld(vec().set(0.39, 0.92, 0))
+        palm.lerp(mount.worldToLocal(rest), release)
+      }
+      this.arms[1].reach(mount, palm)
     }
   }
 }
