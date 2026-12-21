@@ -14,24 +14,9 @@ import {
   type Substance,
 } from '../simulation/space'
 import { cast, covers, targets } from './places'
-export const guns = [
-  {
-    name: 'Грань · 9',
-    mag: 15,
-    delay: 0.219,
-    reload: 1.37,
-    power: 44,
-    kick: 0.054,
-  },
-  {
-    name: 'Вал · 30',
-    mag: 30,
-    delay: 0.093,
-    reload: 1.86,
-    power: 27,
-    kick: 0.019,
-  },
-]
+import { guns, Recoil, swapDuration, feedbackTime } from './weapons'
+export { guns } from './weapons'
+export type Confirmation = 'plate' | 'hit' | 'critical' | 'kill'
 export type Sound =
   | 'pistol'
   | 'rifle'
@@ -39,11 +24,22 @@ export type Sound =
   | 'alarm'
   | 'step'
   | 'load'
+  | 'release'
+  | 'seat'
+  | 'rack'
   | 'grab'
   | 'hurt'
   | 'mark'
   | Substance
-export type Cue = { sound: Sound; at?: Point; hit?: Hit; from?: V3 }
+export type Cue = {
+  sound: Sound
+  at?: Point
+  hit?: Hit
+  from?: V3
+  weapon?: number
+  result?: Confirmation
+  target?: number
+}
 export type Mode =
   | 'watch'
   | 'patrol'
@@ -120,6 +116,8 @@ export class Guard extends Person {
   noticed = 0
   flash = 0
   flinch = 0
+  // Store the incoming impulse in world space. A guard may turn during recovery.
+  impact = { x: 0, z: 0, torque: 0, head: false, lower: false }
   fall = 0
   scan = 0
   seen = false
@@ -226,7 +224,7 @@ export class Battle {
   )
   trigger = 0
   slot = 0
-  ammo = [15, 30]
+  ammo = guns.map((g) => g.mag)
   reserve = [60, 150]
   held = false
   aim = false
@@ -234,13 +232,21 @@ export class Battle {
   cool = 0
   reload = 0
   swap = 0
-  kick = 0
-  side = 0
+  private adsSpeed = 0
+  recoil = new Recoil()
+  shotAge = Infinity
+  get kick() {
+    return this.recoil.pitch
+  }
+  get side() {
+    return this.recoil.yaw
+  }
   heat = 0
   flash = 0
   hurt = 0
   confirm = 0
   kill = false
+  result: Confirmation = 'hit'
   hits = 0
   shots = 0
   targetFlash = [0, 0, 0, 0]
@@ -286,10 +292,11 @@ export class Battle {
     return !this.range && this.alert > 0 && !this.standDown
   }
   get spread() {
+    const a = this.gun.accuracy
     return (
-      (this.slot ? 0.009 : 0.0045) * (1 - 0.83 * this.ads) +
-      (this.p.onGround ? this.p.speed * 0.0023 : 0.035) +
-      this.heat * (this.slot ? 0.005 : 0.003) * (1 - 0.46 * this.ads)
+      a.rest * (1 - (1 - a.aimed) * this.ads) +
+      (this.p.onGround ? this.p.speed * a.movement : 0.035) +
+      this.heat * a.perHeat * (1 - 0.49 * this.ads)
     )
   }
   relax() {
@@ -301,9 +308,12 @@ export class Battle {
     if (this.slot === n || !guns[n]) return
     this.trigger = this.reload = this.heat = 0
     this.slot = n
-    this.swap = 0.32
+    this.swap = swapDuration
+    this.flash = 0
+    this.shotAge = Infinity
+    this.cool = 0
     this.held = false
-    this.emit({ sound: 'load' })
+    this.emit({ sound: 'load', weapon: this.slot })
   }
   load() {
     if (
@@ -312,8 +322,9 @@ export class Battle {
       this.reserve[this.slot] > 0 &&
       this.ammo[this.slot] < this.gun.mag
     ) {
+      this.trigger = 0
       this.reload = this.gun.reload
-      this.emit({ sound: 'load' })
+      this.emit({ sound: 'load', weapon: this.slot })
     }
   }
   supply() {
@@ -325,7 +336,7 @@ export class Battle {
     if (!this.held) {
       this.held = true
       // Buffer a single quick follow-up click until the action cycles.
-      this.trigger = this.cool ? this.cool + 1 / 30 : 0.119
+      this.trigger = Math.max(0.105, this.cool + 1 / 30)
       this.fire()
     }
   }
@@ -358,18 +369,20 @@ export class Battle {
         if (g.hp > 0 && dist(g, pt) < 29) this.alarm(g, true)
       }
   }
-  private fire() {
+  private fire(overrun = 0) {
     const { p, slot, gun } = this
     if (this.cool || this.reload || this.swap || p.hp <= 0) return
     this.trigger = 0
-    this.cool = gun.delay
+    this.cool = gun.delay - overrun
     if (this.ammo[slot] <= 0) {
+      if (!this.reserve[slot]) this.held = false
       this.emit({ sound: 'dry' })
       this.load()
       return
     }
     this.ammo[slot]--
     this.shots++
+    this.shotAge = 0
     const v = direction(
       this.yaw + random() * this.spread,
       this.pitch + random() * this.spread,
@@ -390,13 +403,21 @@ export class Battle {
       head = false,
       target = -1,
       civil = false
-    if (this.range) {
+    if (this.range && !obstruction) {
+      // The scoring face is a disk. A spherical proxy produced floating impacts.
       targets.forEach((q, i) => {
-        const h = sphere(o, v, { ...q, y: 1.746 }, 0.44, 'steel')
-        if (h && (!hit || h.distance < hit.distance)) {
-          hit = h
-          target = i
+        if (Math.abs(v.z) < 1e-6) return
+        const distance = (q.z + 0.018 - o.z) / v.z
+        if (distance < 0 || distance >= (hit?.distance ?? 94)) return
+        const pt = offset(o, v, distance)
+        if (Math.hypot(pt.x - q.x, pt.y - 1.746) > 0.443) return
+        hit = {
+          ...pt,
+          distance,
+          normal: { x: 0, y: 0, z: -Math.sign(v.z) },
+          kind: 'steel',
         }
+        target = i
       })
     } else if (!obstruction) {
       for (const g of [...this.guards, ...this.people]) {
@@ -413,39 +434,52 @@ export class Battle {
     }
     this.noise(p, true)
     this.emit({
-      sound: slot ? 'rifle' : 'pistol',
+      sound: gun.sound,
+      weapon: slot,
       from: muzzle,
       hit: hit || undefined,
+      target,
     })
-    this.kill = false
     if (actor) {
       if (!this.standDown) this.alarm(actor, true)
       actor.hp = Math.max(0, actor.hp - gun.power * (head ? 2.45 : 1))
-      actor.flinch = 0.22
+      const lower = hit!.y < actor.eye.y - 0.8
+      const impulse =
+        (gun.power / 44) *
+        (head ? 1.32 : lower ? 0.76 : 1) *
+        (actor.merc ? 0.84 : 1)
+      // The moment about the vertical axis changes sign on opposite shoulders.
+      const torque = (hit!.z - actor.z) * v.x - (hit!.x - actor.x) * v.z
+      actor.impact = {
+        x: v.x,
+        z: v.z,
+        torque: clamp(torque * 4, -1, 1),
+        head,
+        lower,
+      }
+      actor.flinch = Math.min(0.34, 0.23 * impulse + actor.flinch * 0.31)
       actor.cool = Math.max(actor.cool, 0.129)
       if (!actor.hp) {
         actor.mode = 'down'
         actor.route = []
         actor.moving = false
         actor.seen = false
-        this.kill = true
       }
     }
     if (target >= 0) this.targetFlash[target] = 0.28
     if (actor || target >= 0) {
       this.hits++
-      this.confirm = 0.206
-      this.emit({ sound: 'mark' })
+      this.kill = !!actor && !actor.hp
+      this.result =
+        target >= 0 ? 'plate' : this.kill ? 'kill' : head ? 'critical' : 'hit'
+      this.confirm = feedbackTime
+      this.emit({ sound: 'mark', result: this.result, weapon: slot })
     }
     if (civil)
       this.people.filter((q) => dist(p, q) < 20).forEach((q) => (q.fear = 6))
-    this.flash = 0.076
-    this.heat = Math.min(9, this.heat + (slot ? 1.28 : 1.8))
-    this.kick = Math.min(
-      0.21,
-      this.kick + gun.kick * (1 - 0.38 * this.ads) * (1 + this.heat * 0.083),
-    )
-    this.side += random() * gun.kick * (0.48 + 0.134 * this.heat)
+    this.flash = gun.handling.flash
+    this.recoil.fire(gun, this.ads, this.heat)
+    this.heat = Math.min(9, this.heat + gun.accuracy.heat)
   }
   private walk(a: Person, dt: number, speed: number, face = true) {
     a.moving = false
@@ -577,6 +611,7 @@ export class Battle {
     g.plan = 1.3 + Math.random() * 0.55
   }
   private guard(g: Guard, dt: number) {
+    g.flinch = Math.max(0, g.flinch - dt)
     if (!g.hp) {
       g.fall = Math.min(1, g.fall + dt * 2)
       g.flash = 0
@@ -602,7 +637,6 @@ export class Battle {
       d = dist(p, g)
     g.cool = Math.max(0, g.cool - dt)
     g.flash = Math.max(0, g.flash - dt)
-    g.flinch = Math.max(0, g.flinch - dt)
     if (g.loading) {
       g.loading = Math.max(0, g.loading - dt)
       if (!g.loading) g.rounds = g.merc ? 18 : 8
@@ -665,22 +699,44 @@ export class Battle {
       this.emit({ sound: 'step' })
     }
     const down = (v: number) => Math.max(0, v - dt)
+    // Keep fractional time at automatic-fire boundaries rather than rounding
+    // every cycle up to a simulation frame.
+    const overrun =
+      this.cool > 0 && this.held && this.gun.automatic
+        ? Math.min(this.gun.delay * 0.5, Math.max(0, dt - this.cool))
+        : 0
     this.cool = down(this.cool)
+    this.shotAge += dt
     this.swap = down(this.swap)
     this.flash = down(this.flash)
     this.alert = down(this.alert)
     this.confirm = down(this.confirm)
     this.hurt = down(this.hurt)
-    this.kick *= Math.exp(-dt * 9)
-    this.side *= Math.exp(-dt * 7)
-    this.heat = Math.max(0, this.heat - dt * 4.44)
-    this.ads +=
-      ((this.aim && !this.reload && !this.swap ? 1 : 0) - this.ads) *
-      (1 - Math.exp(-dt * 18))
+    this.recoil.tick(dt)
+    this.heat = Math.max(0, this.heat - this.gun.accuracy.cooling * dt)
+    // Exact critically damped spring. Reversals keep their current velocity.
+    const goal = +(this.aim && !this.reload && !this.swap)
+    const rate = this.gun.handling.adsRate,
+      offset = this.ads - goal
+    const dv = this.adsSpeed + offset * rate,
+      decay = Math.exp(-rate * dt)
+    this.ads = clamp(goal + (offset + dv * dt) * decay, 0, 1)
+    this.adsSpeed = (this.adsSpeed - dv * rate * dt) * decay
+    if (
+      Math.abs(this.ads - goal) < 0.00001 &&
+      Math.abs(this.adsSpeed) < 0.0004
+    ) {
+      this.ads = goal
+      this.adsSpeed = 0
+    }
     if (this.reload) {
       const prev = this.reload
       this.reload = down(this.reload)
-      if (prev > 0.39 && this.reload <= 0.39) this.emit({ sound: 'load' })
+      for (const sound of ['release', 'seat', 'rack'] as const) {
+        const at = this.gun.reload * (1 - this.gun.magazine[sound])
+        if (prev > at && this.reload <= at)
+          this.emit({ sound, weapon: this.slot })
+      }
       if (!this.reload) {
         const i = this.slot,
           n = Math.min(this.gun.mag - this.ammo[i], this.reserve[i])
@@ -689,7 +745,7 @@ export class Battle {
       }
     }
     this.trigger = down(this.trigger)
-    if (this.trigger || (this.held && this.slot === 1)) this.fire()
+    if (this.trigger || (this.held && this.gun.automatic)) this.fire(overrun)
     if (this.range) {
       this.targetFlash = this.targetFlash.map(down)
       return

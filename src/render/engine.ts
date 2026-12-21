@@ -41,6 +41,7 @@ export const defaults = {
   quality: 2,
   fov: 66,
   sensitivity: 1,
+  shake: 0.6,
   steam: true,
   fog: true,
   showFPS: true,
@@ -113,8 +114,21 @@ export class Engine {
     fx.halos.visible = o.bloom
     camera.position.set(p.x, p.y, p.z)
     const b = this.action?.game.b
-    camera.rotation.set(b?.pitch ?? p.pitch, b?.yaw ?? p.yaw, 0, 'YXZ')
-    const fov = o.fov * (1 - 0.26 * (b?.ads || 0))
+    // Only the roll and short lens pulse are cosmetic. Changing their scale
+    // must not change the direction of the centre ray or the spread.
+    const age = Math.min(b?.shotAge ?? 1, 1)
+    const vibration =
+      b && age < 0.24
+        ? o.shake *
+          (1 - 0.48 * b.ads) *
+          Math.exp(-age * 24) *
+          b.gun.recoil.shake
+        : 0
+    const roll = vibration * Math.sin(age * 87) * (b && b.shots % 2 ? 1 : -1)
+    camera.rotation.set(b?.pitch ?? p.pitch, b?.yaw ?? p.yaw, roll, 'YXZ')
+    const fov =
+      o.fov * (1 - (b?.gun.handling.zoom ?? 0) * (b?.ads ?? 0)) +
+      74 * vibration * Math.sin(age * 59)
     if (camera.fov !== fov) {
       camera.fov = fov
       camera.updateProjectionMatrix()

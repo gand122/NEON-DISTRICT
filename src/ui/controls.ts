@@ -21,6 +21,8 @@ export function preferences() {
     if (cache.fov >= 48 && cache.fov <= 100) settings.fov = +cache.fov
     if (cache.sensitivity >= 0.2 && cache.sensitivity <= 3)
       settings.sensitivity = +cache.sensitivity
+    if (Number.isFinite(cache.shake) && cache.shake >= 0 && cache.shake <= 1)
+      settings.shake = cache.shake
     for (const name of flags)
       if (typeof cache[name[0]] == 'boolean') settings[name[0]] = cache[name[0]]
   } catch {
@@ -51,6 +53,8 @@ export function controls(engine: Engine, g: Game, test = false) {
     el<HTMLSelectElement>('quality').selectedIndex = o.quality
     input('fov').value = String(o.fov)
     input('sensitivity').value = String(o.sensitivity)
+    input('shake').value = String(Math.round(o.shake * 100))
+    el('shakeValue').textContent = input('shake').value + '%'
     el('angle').textContent = o.fov + '°'
     el('sens').textContent = o.sensitivity.toFixed(2) + '×'
     el('meter').hidden = !o.showFPS
@@ -84,6 +88,10 @@ export function controls(engine: Engine, g: Game, test = false) {
   }
   input('sensitivity').oninput = () => {
     o.sensitivity = +input('sensitivity').value
+    sync()
+  }
+  input('shake').oninput = () => {
+    o.shake = +input('shake').value / 100
     sync()
   }
   const play = (on: boolean) => {
@@ -364,7 +372,15 @@ export function controls(engine: Engine, g: Game, test = false) {
     if (!(buttons & 2)) g.b.aim = false
     if (!(buttons & 3)) dragging = false
   }
-  window.addEventListener('mouseup', (e) => releaseMissing(e.buttons))
+  // A locked browser can report an empty buttons mask on an individual up.
+  // Never disengage the other half of an ADS/fire chord on that transition.
+  window.addEventListener('mouseup', (e) => {
+    if (e.button === 0) {
+      mouseFire = false
+      if (!keyFire) g.b.held = false
+    } else if (e.button === 2) g.b.aim = false
+    if (!mouseFire && !g.b.aim) dragging = false
+  })
   window.addEventListener('pointercancel', clear)
   document.addEventListener('pointerlockchange', () => {
     requesting = false

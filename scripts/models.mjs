@@ -187,6 +187,9 @@ try {
     update(2.5)
     if (view.joint.spine02.rotation.x > before - 0.04)
       throw Error('Missing hit response')
+    // A fatal lateral impulse tilts the root towards world +X, irrespective
+    // of the guard's facing. Test the transformed up axis, not Euler angles.
+    a.impact = { x: 1, z: 0, torque: 0, head: false, lower: false }
     a.hp = 0
     for (let i = 0; i <= 30; i++) {
       a.fall = i / 30
@@ -194,7 +197,8 @@ try {
     }
     const head = view.joint.head.quaternion.clone()
     update(4)
-    if (view.root.rotation.x > -1.5 || !view.joint.head.quaternion.equals(head))
+    const up = view.root.up.clone().applyQuaternion(view.root.quaternion)
+    if (up.x < 0.99 || !view.joint.head.quaternion.equals(head))
       throw Error('Unstable fall pose')
   })
   assert.deepEqual(errors, [])

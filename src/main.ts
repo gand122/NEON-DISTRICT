@@ -1,3 +1,4 @@
+import { prepareAudio } from './game/samples'
 import { Game } from './game/game'
 import { ActionView } from './render/action'
 import { load } from './render/assets'
@@ -6,7 +7,7 @@ import { controls, preferences } from './ui/controls'
 import { spots } from './game/places'
 import './ui/style.css'
 async function main() {
-  await load()
+  await Promise.all([load(), prepareAudio()])
   const e = new Engine(preferences())
   document.body.prepend(e.renderer.domElement)
   const p = e.world.player

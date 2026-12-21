@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { pathToFileURL } from 'node:url'
 const browser = await chromium.launch({
@@ -118,6 +119,71 @@ try {
     check(!b.danger, 'alert clears')
     check(!game.save(), 'unsafe save blocked')
   })
+
+  // Exercise the transition out of a sprint while the patrol is active.
+  // Only reset the starting position. Movement, aim, shots and reload use
+  // the same browser events as ordinary play.
+  await page.evaluate(() => {
+    game.restart()
+    game.p.place(34, -5.7, 0, -0.071)
+  })
+  await page.mouse.click(360, 202)
+  await page.waitForFunction(() => document.pointerLockElement)
+  const advance = (dt) =>
+    page.evaluate((dt) => {
+      game.tick(dt)
+      engine.action.update(dt, engine.time)
+      const { motion } = engine.action.equipment,
+        { b, p } = game
+      return {
+        walk: motion.walk,
+        run: motion.run,
+        sway: motion.yaw,
+        z: p.z,
+        ads: b.ads,
+        shots: b.shots,
+        ammo: b.ammo[0],
+        danger: b.danger,
+        hp: p.hp,
+        reload: b.reload,
+      }
+    }, dt)
+  await advance(0.02)
+  await page.keyboard.down('w')
+  const walk = await advance(0.33)
+  await page.keyboard.down('Shift')
+  const sprint = await advance(0.47)
+  assert.ok(
+    walk.walk > 0.95 && walk.run === 0 && sprint.run > 0.97 && sprint.z < -8.2,
+  )
+  await page.keyboard.up('Shift')
+  await page.keyboard.up('w')
+  await page.mouse.move(388, 203)
+  await page.mouse.down({ button: 'right' })
+  const turning = await advance(0.05)
+  assert.ok(
+    Math.abs(turning.sway) > 0.0001 &&
+      turning.run < 0.3 &&
+      turning.ads > 0.2 &&
+      turning.ads < 0.8,
+  )
+  await page.mouse.down()
+  const shot = await advance(0.27)
+  await page.mouse.up()
+  assert.ok(
+    shot.ads > 0.99 && shot.shots === 1 && shot.ammo === 14 && shot.danger,
+  )
+  await page.keyboard.press('r')
+  await page.keyboard.down('s')
+  const loading = await advance(0.63)
+  const recovered = await advance(1.05)
+  await page.keyboard.up('s')
+  await page.mouse.up({ button: 'right' })
+  assert.ok(loading.reload > 0 && loading.ads < 0.01 && loading.ammo === 14)
+  assert.ok(recovered.hp > 0 && recovered.ads > 0.98 && recovered.ammo === 15)
+  console.log(
+    'Live yard: walk, sprint, turn, fire during sight transition, retreat and aimed reload OK',
+  )
 } finally {
   await browser.close()
 }

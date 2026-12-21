@@ -25,13 +25,14 @@ const snapshot = (b: Battle, quest: Contract) => {
     slot: b.slot,
     pass: b.pass,
     rage: b.rage,
-    guards: b.guards.map(({ x, z, yaw, hp, rounds, cursor }) => ({
+    guards: b.guards.map(({ x, z, yaw, hp, rounds, cursor, impact }) => ({
       x,
       z,
       yaw,
       hp,
       rounds,
       cursor,
+      impact: hp ? undefined : impact,
     })),
     people: b.people.map(({ x, z, yaw, fear, cursor }) => ({
       x,

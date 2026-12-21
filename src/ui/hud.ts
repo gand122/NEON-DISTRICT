@@ -1,3 +1,4 @@
+import { feedbackTime } from '../game/weapons'
 import { spots } from '../game/places'
 import { Vector3 } from 'three'
 import { type Engine } from '../render/engine'
@@ -106,11 +107,25 @@ export function hudView(e: Engine, g: Game) {
       '%'
     focus.hidden = !n
     if (n) text(focus.querySelector('b')!, spots[n].name)
-    aim.style.setProperty('--size', 5 + b.spread * innerHeight * 0.48 + 'px')
+    const pop = Math.max(0, 1 - b.shotAge / 0.114)
+    aim.style.setProperty(
+      '--size',
+      5 +
+        b.spread * innerHeight * 0.48 +
+        pop ** 2 * (b.gun.automatic ? 3 : 6) +
+        'px',
+    )
+    aim.style.setProperty('--hip', String(1 - b.ads))
     aim.classList.toggle('ads', b.ads > 0.67)
     aim.hidden = !!b.reload
     confirm.hidden = !b.confirm
-    confirm.style.color = b.kill ? '#ff5337' : 'white'
+    if (b.confirm) {
+      const life = b.confirm / feedbackTime
+      confirm.dataset.result = b.result
+      confirm.style.opacity = String(Math.min(1, life * 2))
+      confirm.style.transform =
+        'translate(-50%, -50%) scale(' + (0.83 + 0.47 * life ** 4) + ')'
+    }
     blood.style.opacity = String(Math.max(b.hurt * 2, p.hp < 25 ? 0.31 : 0))
     const seen = b.guards.some((a) => a.hp && a.seen)
     text(

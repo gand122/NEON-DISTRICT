@@ -210,6 +210,18 @@ class Performer {
     const life = 1 - fall,
       low = this.low * life,
       hit = this.hit * life
+    // Convert the impulse to the torso axes. Hits on opposite shoulders
+    // apply opposite moments, a low hit flexes a knee instead of the neck.
+    const impulse = enemy?.impact
+    const lateral = impulse
+      ? -cos(a.yaw) * impulse.x + sin(a.yaw) * impulse.z
+      : 0
+    const depth = impulse ? -sin(a.yaw) * impulse.x - cos(a.yaw) * impulse.z : 0
+    const bend =
+      hit * (depth || (!lateral ? -1 : 0)) * (impulse?.lower ? 0.43 : 1)
+    const twist = hit * (impulse?.torque ?? 0)
+    const lean = hit * lateral
+    const buckle = impulse?.lower ? hit : 0
     const idle = life * sin(2.35 * t + a.id),
       sway = life * sin(1.37 * t + a.id * 5)
     const speech = this.talk,
@@ -217,7 +229,7 @@ class Performer {
       run = this.run
     const step = sin(a.walk) * move,
       bob = Math.abs(cos(a.walk)) * move
-    const pivot = 0.52 * low
+    const pivot = 0.52 * low + 0.39 * buckle
     const y = floor(a.x, a.z)
     this.shade.position.set(a.x, y + 0.012, a.z)
     this.shade.scale.set(1 + 0.36 * fall, 1 + fall * 2, 1)
@@ -226,21 +238,28 @@ class Performer {
       y + 0.15 * fall - pivot - 0.017 * bob - 0.012 * move,
       a.z,
     )
-    r.rotation.set(-fall * 1.566, a.yaw + PI, fall * 0.042, 'YXZ')
+    // Tilt around the ground contact towards the incoming impulse.
+    const fallDirection = depth || lateral ? Math.atan2(lateral, depth) : PI
+    r.rotation.set(0, a.yaw + PI, 0)
+    if (fall) {
+      r.rotateY(fallDirection)
+      r.rotateX(fall * 1.566)
+      r.rotateY(-fallDirection)
+    }
     j.spine02.rotation.set(
-      idle * 0.014 + 0.26 * low + 0.13 * move * run - hit * 0.96 + fall * 0.15,
-      0.093 * step + 0.021 * sway,
-      speech * 0.033 * idle,
+      idle * 0.014 + 0.26 * low + 0.13 * move * run + bend * 0.94 + fall * 0.15,
+      0.093 * step + 0.021 * sway + twist * 1.13,
+      speech * 0.033 * idle - lean * 0.92,
     )
     j.spine01.rotation.x = idle * 0.011 + speech * 0.018 * sin(t * 3)
     j.head.rotation.set(
       idle * 0.022 +
         0.046 * speech * sin(t * 5) -
         0.14 * low +
-        hit * 0.7 +
+        bend * (impulse?.head ? 0.88 : -0.5) +
         0.27 * fall,
-      0.053 * sway - 0.072 * step + 0.26 * fall,
-      0.033 * idle + speech * 0.048,
+      0.053 * sway - 0.072 * step + 0.26 * fall + twist * 0.63,
+      0.033 * idle + speech * 0.048 - lean * (impulse?.head ? 1.1 : 0.39),
     )
     j.jaw.rotation.x =
       speech * (0.048 + 0.036 * sin(t * 24) + 0.012 * sin(t * 14))
@@ -255,6 +274,7 @@ class Performer {
       const knee =
         (0.1 + 0.58 * Math.max(0, cos(a.walk) * s) * move) * (1 - low) +
         2.25 * low +
+        buckle * (s * lateral > 0 ? 3.5 : 1.75) +
         fall * (0.11 + 0.13 * s)
       const thigh =
         -step * s * lerp(0.4, 0.64, run) * (1 - 0.67 * low) - knee * 0.48
@@ -286,19 +306,25 @@ class Performer {
         reload = this.load * life
       const raise = enemy.flash * 1.12
       mount.position.set(
-        -0.079,
+        -0.079 + lean * 0.42 + twist * 0.23,
         1.235 +
           0.213 * ready -
           0.1 * reload -
           0.55 * low +
-          0.016 * step +
+          0.016 * step -
+          hit * 0.18 -
+          buckle * 0.34 +
           raise,
-        0.325 + 0.076 * ready - (enemy.merc ? 0.082 : 0),
+        0.325 + bend * 0.27 + 0.076 * ready - (enemy.merc ? 0.082 : 0),
       )
       mount.rotation.set(
-        0.26 * (1 - ready) - 0.085 * ready - 0.39 * reload - raise,
-        PI,
-        0.36 * reload,
+        0.26 * (1 - ready) -
+          0.085 * ready -
+          0.39 * reload -
+          raise -
+          bend * 0.34,
+        PI + twist * 0.71,
+        0.36 * reload - lean * 0.56,
         'YXZ',
       )
       mount.position.x -= fall * 0.26

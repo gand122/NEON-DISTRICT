@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { CastView, group } from './actors'
+import { Impacts } from './impacts'
 import { Equipment } from './weapon'
 import { targets, spots } from '../game/places'
 import { type Cue } from '../game/combat'
@@ -32,8 +33,9 @@ function rangeTarget(parent: T.Group, x: number, z: number) {
   const g = group(parent, x, 1.746, z)
   simple(g, new T.BoxGeometry(0.061, 1.71, 0.091), 0x526372, 0, -0.766, -0.1)
   simple(g, new T.BoxGeometry(0.8, 0.14, 0.56), 0x374649, 0, -1.53, 0)
+  const plate = group(g)
   const circle = (r: number, i: number, color: number) =>
-    simple(g, new T.CircleGeometry(r, 48), color, 0, 0, i * 0.003)
+    simple(plate, new T.CircleGeometry(r, 48), color, 0, 0, i * 0.003)
   circle(0.443, 0, 0xf6d995)
   circle(0.407, 1, 0x151920)
   circle(0.322, 2, 0xdedbc8)
@@ -41,11 +43,15 @@ function rangeTarget(parent: T.Group, x: number, z: number) {
   circle(0.211, 4, 0xecc78f)
   circle(0.195, 5, 0x1e1b25)
   const center = circle(0.112, 6, 0xff3d06)
-  return (time: number) => {
-    center.material.color
-      .setHex(time ? 0x63ffe1 : 0xff3d06)
-      .multiplyScalar(time ? 5 : 1.55)
-    g.rotation.x = time * 1.9
+  return {
+    plate,
+    update(time: number) {
+      center.material.color
+        .setHex(time ? 0x63ffe1 : 0xff3d06)
+        .multiplyScalar(time ? 5 : 1.55)
+      const age = 0.28 - time
+      plate.rotation.x = time * Math.sin(age * 34) * 0.84
+    },
   }
 }
 export class ActionView {
@@ -57,14 +63,16 @@ export class ActionView {
   panel
   marks: T.InstancedMesh
   marksNext = 0
-  trails: Array<{ line: T.Mesh; burst: T.Mesh; ttl: number }> = []
-  pos = 0
+  impacts: Impacts
+  private plateMarks: T.Mesh[] = []
+  private plateNext = 0
   private lastShot = 0
   private session?: Game['b']
   constructor(
     public scene: T.Scene,
     public game: Game,
   ) {
+    this.impacts = new Impacts(scene)
     this.cast = new CastView(scene)
     this.range = group(scene)
     this.targets = targets.map((q) => rangeTarget(this.range, q.x, q.z))
@@ -155,47 +163,34 @@ export class ActionView {
     this.marks.frustumCulled = false
     this.marks.count = 0
     scene.add(this.marks)
-    for (let i = 0; i < 10; i++) {
-      const line = simple(
-        scene,
-        new T.BoxGeometry(0.006, 0.006, 1),
-        0xffc475,
-        0,
-        0,
-        0,
-        2.4,
-      )
-      const burst = simple(
-        scene,
-        new T.OctahedronGeometry(0.078),
-        0xff8821,
-        0,
-        0,
-        0,
-        9,
-      )
-      this.trails.push({ line, burst, ttl: 0 })
+    const scorch = new T.MeshBasicMaterial({
+      map: mark,
+      alphaTest: 0.5,
+      color: 0x73635b,
+    })
+    for (let i = 0; i < 32; i++) {
+      const decal = new T.Mesh(this.marks.geometry, scorch)
+      decal.scale.setScalar(0.061)
+      this.plateMarks.push(decal)
     }
   }
-  cue({ from, hit, at }: Cue) {
+  cue(c: Cue) {
     if (this.session !== this.game.b) this.reset()
-    if (!from || !hit) return
-    const dest = vec(hit),
-      start = vec(from),
-      len = dest.distanceTo(start)
-    const { line, burst } = this.trails[this.pos]
-    this.trails[this.pos].ttl = at ? 0.089 : 0.051
-    this.pos = (this.pos + 1) % this.trails.length
-    line.position.lerpVectors(start, dest, 0.5)
-    line.lookAt(dest)
-    line.scale.z = len
-    burst.position.copy(at ? start : dest)
-    if (
-      hit.kind === 'body' ||
-      (this.game.b.range &&
-        targets.some((t) => Math.hypot(hit.x - t.x, hit.z - t.z) < 0.47))
-    )
+    this.impacts.cue(c)
+    const { from, hit, target } = c
+    if (!from || !hit || hit.kind === 'body') return
+    const dest = vec(hit)
+    if (target !== undefined && target >= 0) {
+      const decal = this.plateMarks[this.plateNext++ % this.plateMarks.length]
+      this.targets[target].plate.add(decal)
+      decal.position.set(
+        hit.x - targets[target].x,
+        hit.y - 1.746,
+        0.019 + (this.plateNext % 32) * 0.00005,
+      )
+      decal.rotation.z = this.plateNext * 1.57
       return
+    }
     const m = this.marks,
       i = this.marksNext++ % 80,
       n = vec(hit.normal),
@@ -223,14 +218,16 @@ export class ActionView {
     this.session = this.game.b
     this.lastShot = 0
     this.marksNext = this.marks.count = 0
-    for (const t of this.trails) t.ttl = 0
+    this.impacts.reset()
+    for (const m of this.plateMarks) m.removeFromParent()
+    this.plateNext = 0
   }
   update(dt: number, time: number) {
     const { b, p, q } = this.game
     if (this.session !== b) this.reset()
     this.cast.update(this.game, time, dt)
     this.range.visible = b.range
-    this.targets.forEach((f, i) => f(b.targetFlash[i]))
+    this.targets.forEach((f, i) => f.update(b.targetFlash[i]))
     this.box.visible = !q.s.core
     this.panel.forEach(
       (mesh, i) =>
@@ -239,18 +236,24 @@ export class ActionView {
     )
     const flash = b.guards.find((g) => g.flash > 0.018)
     // Short flashes may expire inside one long simulation frame.
+    const shot = b.shots !== this.lastShot && b.shotAge < 0.12
     this.equipment.pulse = Math.max(
-      b.flash,
-      b.shots !== this.lastShot ? 0.046 : 0,
+      b.flash / b.gun.handling.flash,
+      shot ? 0.52 : 0,
     )
     this.lastShot = b.shots
-    if (this.equipment.pulse)
-      u.flash.value.set(p.x, p.y, p.z, this.equipment.pulse * 83)
-    else if (flash) u.flash.value.set(flash.x, 1.51, flash.z, flash.flash * 70)
+    this.equipment.update(this.game, dt, shot)
+    if (this.equipment.pulse) {
+      const r = (1 - b.ads) * 0.13
+      u.flash.value.set(
+        p.x - 0.72 * Math.sin(b.yaw) + r * Math.cos(b.yaw),
+        p.y - 0.12 + 0.64 * Math.sin(b.pitch),
+        p.z - 0.72 * Math.cos(b.yaw) - r * Math.sin(b.yaw),
+        this.equipment.pulse * (b.slot ? 6 : 8),
+      )
+    } else if (flash)
+      u.flash.value.set(flash.x, 1.51, flash.z, flash.flash * 70)
     else u.flash.value.w = 0
-    for (const trail of this.trails) {
-      trail.line.visible = trail.burst.visible = trail.ttl > 0
-      trail.ttl -= dt
-    }
+    this.impacts.update(dt)
   }
 }

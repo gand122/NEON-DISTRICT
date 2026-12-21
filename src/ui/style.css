@@ -467,11 +467,56 @@ dialog small {
 #aim i:nth-child(4) {
   --r: 270deg;
 }
-#aim.ads i {
-  display: none;
+#aim i {
+  opacity: var(--hip, 1);
+}
+#aim.ads {
+  width: 2px;
+  height: 2px;
+  background: #ff714b;
+  box-shadow: 0 0 3px #370c06;
 }
 #confirm {
-  font: 400 42px Arial;
+  width: 38px;
+  height: 38px;
+  color: #fff;
+  filter: drop-shadow(0 1px 1px #041215);
+}
+#confirm svg {
+  display: block;
+  stroke-width: 2.3;
+}
+#confirm[data-result='plate'] {
+  color: #7dffe7;
+}
+#confirm[data-result='critical'] {
+  color: #ffd269;
+}
+#confirm[data-result='kill'] {
+  color: #ff583c;
+}
+#confirm:not([data-result='kill']) .finish {
+  display: none;
+}
+@media (max-height: 740px) {
+  #settings {
+    padding-block: 14px;
+    max-height: 94vh;
+    overflow-y: auto;
+  }
+  #settings label {
+    min-height: 33px;
+  }
+  #settings .toggles label {
+    min-height: 28px;
+  }
+  #settings p {
+    font-size: 12px;
+    margin-block: 7px;
+  }
+  #settings .head {
+    margin-bottom: 8px;
+  }
 }
 #focus,
 #sense,
